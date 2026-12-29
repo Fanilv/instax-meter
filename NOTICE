@@ -1,0 +1,33 @@
+instax-meter — NOTICE / third-party credits
+==========================================
+
+本项目的代码（www/ 页面与 apk-build/ 原生层）以 MIT 许可发布（见 LICENSE）。
+以下为内嵌素材与参考资料，均为可自由使用的授权（CC0 / 引用标注）：
+
+音效
+----
+1) 开场音效（开场显像动画）
+   - 名称：INSTAX CAMERA - Taking picture and dispensing picture, printing, servo, far.WAV
+   - 来源：Freesound #696764 — https://freesound.org/s/696764/
+   - 作者：Headphaze
+   - 许可：CC0 1.0 Universal（公有领域；无需署名，这里仍保留来源说明）
+   - 以 base64 data URI 内嵌在 www/index.html（SPLASH_SOUND_SRC），2.36s mp3。
+
+2) 对焦音效（测光开始时的机械对焦马达声）
+   - 名称：Mechanical Camera Focus Motor 01
+   - 来源：SFXMint — https://sfxmint.com/sounds/camera-focus-motor-01
+   - 许可：CC0 1.0 Universal（AI 生成；无需署名）
+   - 原文件 41,003 B / mp3 / 2.5s；sha256 334533d0ccbc9fbb96f638c066284a4d9eec7aadf09142725e284f85527023cf
+   - 以 base64 data URI 内嵌在 www/index.html（FOCUS_SOUND_SRC）。
+
+参考资料（仅作测光/滤镜经验值依据的公开来源，非代码）
+------------------------------------------------
+- instax 官方说明书 / 产品资料（各机型规格、模式、滤镜机制等）
+- Cameralabs、ZOL、PetaPixel 等公开评测（测光类型、色彩效果经验值）
+- 什么值得买等网友/博主经验聚合（非官方，仅作提示）
+这些资料来自公开网络，本项目只引用其中的经验结论；若来源方要求调整，请开 issue。
+
+商标
+----
+instax® / mini 99 等为 FUJIFILM Corporation 的商标。本项目为个人非官方项目，
+与 FUJIFILM 无关联、未获其认可或赞助。

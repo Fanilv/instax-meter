@@ -1,0 +1,35 @@
+# --- build outputs ---
+apk-build/out/
+apk-build/build/
+apk-build/src/
+apk-build/dist/
+apk-build/_tmp/
+apk-build/_cp*/
+apk-build/*.apk
+
+# --- generated selftest artifacts (kept only the sources) ---
+apk-build/selftest/selftest.txt
+apk-build/selftest/run_log*.txt
+apk-build/selftest/verify_log*.txt
+apk-build/selftest/build_log_latest.txt
+apk-build/selftest/perf.txt
+apk-build/selftest/perf_log.txt
+apk-build/selftest/dump-*.html
+apk-build/selftest/_selftest-*.html
+apk-build/selftest/_perf-*.html
+apk-build/selftest/out/
+apk-build/selftest/__pycache__/
+__pycache__/
+*.pyc
+
+# --- Android / signing secrets (NEVER commit) ---
+*.keystore
+*.jks
+keystore.properties
+apk-build/keystore.properties
+
+# --- node / OS junk ---
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

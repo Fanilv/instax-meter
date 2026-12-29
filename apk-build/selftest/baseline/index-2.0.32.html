@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>
+/* 运行时脚本错误提示（只在真出错时弹出，点一下关闭；排障用，后续可删） */
+(function(){
+  var errs=[];
+  function paint(){
+    var box=document.getElementById('__errbox');
+    if(!box){
+      box=document.createElement('div'); box.id='__errbox';
+      box.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(190,40,40,.96);'+
+        'color:#fff;font:11px/1.5 ui-monospace,Menlo,monospace;padding:10px 12px;max-height:40vh;overflow:auto;'+
+        'white-space:pre-wrap;word-break:break-all';
+      box.onclick=function(){ box.remove(); };
+      document.body.appendChild(box);
+    }
+    box.textContent='脚本错误（点一下关闭）\n'+errs.slice(-5).join('\n');
+  }
+  window.addEventListener('error',function(e){
+    errs.push('err: '+(e.message||'')+' @'+(e.lineno||0)+':'+(e.colno||0));
+    if(document.body) paint();
+  },true);
+  window.addEventListener('unhandledrejection',function(e){
+    errs.push('reject: '+((e.reason&&e.reason.message)||e.reason));
+    if(document.body) paint();
+  });
+})();
+</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#F2F2F7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="instax 测光">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>instax 测光</title>
+<style>
+  :root{
+    --bg:#F2F2F7; --card:#FFFFFF; --ink:#1C1C1E; --sub:#8E8E93;
+    --accent:#007AFF; --green:#34C759; --red:#FF3B30; --orange:#FF9500;
+    --hairline:rgba(60,60,67,.16); --fill:rgba(120,120,128,.12);
+    --frame-ar:46/62;   /* 取景框比例，随机型切换（mini 46:62 / SQUARE 1:1 / WIDE 99:62） */
+    --radius:18px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink);
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    padding-bottom:calc(env(safe-area-inset-bottom) + 28px);
+  }
+  .shell{max-width:430px; margin:0 auto; padding:0 16px}
+
+  /* 开场显影动画 */
+  #splash{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;
+    transition:opacity .4s ease}
+  #splash.on{display:flex}
+  #splash.hide{opacity:0;pointer-events:none}
+  .polaroid{background:linear-gradient(135deg,#FF5A5F,#FF9A2E,#FFD23F,#3DDC84,#4DD0E1,#4D8DFF,#B06AB3);
+    border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:14px 14px 42px;
+    transform:rotate(-1.6deg);width:min(78vw,300px)}
+  .photo{position:relative;aspect-ratio:4/3;border-radius:8px;overflow:hidden;
+    background:linear-gradient(160deg,#dbeafe,#eef4ff)}
+  .pinner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+    filter:blur(8px);opacity:.2;animation:reveal 2.2s ease forwards}
+  .plogo{width:56px;height:56px;border-radius:14px;background:linear-gradient(160deg,#5AC8FA,#007AFF);
+    display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,122,255,.3)}
+  .plogo svg{width:30px;height:30px}
+  .ptitle{font-size:21px;font-weight:700;letter-spacing:-.3px;color:#1C1C1E}
+  .psub{font-size:12px;color:#8E8E93}
+  .milk{position:absolute;inset:0;background:linear-gradient(180deg,#fbfdff,#eef2f8);opacity:1;animation:develop 2.2s ease forwards}
+  @keyframes develop{0%{opacity:1}55%{opacity:.85}100%{opacity:0}}
+  @keyframes reveal{0%{opacity:.2;filter:blur(8px) saturate(.7)}100%{opacity:1;filter:blur(0) saturate(1)}}
+  .pfoot{margin-top:15px;text-align:center;font-size:12px;color:#fff;letter-spacing:.4px;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+  .swatches{display:flex;gap:10px;margin-top:22px}
+  .sw{width:28px;height:28px;border-radius:50%;border:2px solid rgba(0,0,0,.08);cursor:pointer;
+    box-shadow:0 1px 4px rgba(0,0,0,.18);background:#fff;transition:transform .15s}
+  .sw:active{transform:scale(.9)}
+  .sw.on{border:2px solid #007AFF;box-shadow:0 0 0 3px rgba(0,122,255,.22)}
+
+  /* header */
+  header{
+    position:sticky; top:0; z-index:20;
+    background:rgba(242,242,247,.82);
+    -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+    border-bottom:1px solid var(--hairline);
+    padding:calc(env(safe-area-inset-top) + 14px) 16px 12px;
+  }
+  .hd{display:flex; align-items:center; gap:11px; max-width:430px; margin:0 auto}
+  .hd .logo{width:40px;height:40px;border-radius:10px;flex:0 0 auto;
+    background:linear-gradient(160deg,#5AC8FA,#007AFF);
+    display:grid;place-items:center; color:#fff; box-shadow:0 2px 8px rgba(0,122,255,.28)}
+  .hd .logo svg{width:22px;height:22px}
+  .hd h1{font-size:19px;font-weight:650;margin:0;letter-spacing:-.2px}
+  .hd .sub{font-size:12px;color:var(--sub);margin-top:1px}
+  .hd .spacer{flex:1 1 auto}
+  .gear{width:38px;height:38px;flex:0 0 auto;border:none;border-radius:50%;
+    background:rgba(120,120,128,.14);color:var(--ink);display:grid;place-items:center;
+    font-size:19px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .gear:active{transform:scale(.96)}
+  /* 设置面板（齿轮打开） */
+  #settingsSheet{position:fixed;inset:0;z-index:120;display:none;align-items:flex-end;justify-content:center;
+    background:rgba(0,0,0,.34)}
+  #settingsSheet.on{display:flex}
+  #settingsSheet .sheetCard{width:100%;max-width:520px;max-height:84vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    background:var(--card);border-radius:20px 20px 0 0;
+    padding:16px 18px calc(20px + env(safe-area-inset-bottom));
+    box-shadow:0 -10px 40px rgba(0,0,0,.28);animation:sheetUp .22s ease}
+  @keyframes sheetUp{from{transform:translateY(20px);opacity:.5}to{transform:none;opacity:1}}
+  .sheetHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .sheetHead b{font-size:17px;font-weight:650}
+  .sheetHead button{border:none;background:var(--accent);color:#fff;border-radius:999px;
+    padding:7px 15px;font-size:14px;font-weight:600;cursor:pointer}
+  body.sheetopen{overflow:hidden}
+
+  .card{
+    background:var(--card); border-radius:var(--radius);
+    box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);
+    padding:18px; margin-top:16px;
+  }
+  .card h2{font-size:13px;font-weight:600;color:var(--sub);text-transform:uppercase;letter-spacing:.4px;margin:0 0 14px}
+  .sec{margin-top:8px}
+
+  /* hero */
+  .hero{background:linear-gradient(165deg,#ffffff,#F4F8FF)}
+  .hero .bigrow{display:flex;align-items:baseline;justify-content:space-between}
+  .hero .ev{font-size:52px;font-weight:700;letter-spacing:-1px;line-height:1}
+  .hero .ev small{font-size:20px;font-weight:600;color:var(--sub);margin-left:2px}
+  .hero .shut{font-size:24px;font-weight:650;color:var(--accent);font-variant-numeric:tabular-nums}
+  .hero .tip{margin-top:12px;font-size:14px;line-height:1.45;color:var(--ink);background:rgba(0,122,255,.08);
+    border-radius:12px;padding:10px 12px}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
+  .tile{background:var(--bg);border-radius:12px;padding:9px 6px;text-align:center}
+  .tile .k{font-size:10px;color:var(--sub);margin-bottom:3px}
+  .tile .v{font-size:14px;font-weight:650;letter-spacing:-.2px}
+  .tile.accent .v{color:var(--accent)}
+
+  /* switch row */
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .row .t{font-size:15px;font-weight:600}
+  .row .c{font-size:12px;color:var(--sub);margin-top:2px}
+  .switch{position:relative;width:51px;height:31px;flex:0 0 auto}
+  .switch input{opacity:0;width:0;height:0;position:absolute}
+  .switch .track{position:absolute;inset:0;background:rgba(120,120,128,.16);border-radius:31px;transition:.25s;cursor:pointer}
+  .switch .track::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;background:#fff;border-radius:50%;
+    box-shadow:0 2px 4px rgba(0,0,0,.25);transition:.25s}
+  .switch input:checked + .track{background:var(--green)}
+  .switch input:checked + .track::after{transform:translateX(20px)}
+
+  /* segmented */
+  .seg{display:flex;background:var(--fill);border-radius:10px;padding:2px}
+  .seg button{flex:1;border:0;background:transparent;font:inherit;font-size:14px;font-weight:500;color:var(--ink);
+    padding:7px 4px;border-radius:8px;cursor:pointer;transition:.18s}
+  .seg button.on{background:#fff;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+  .inputbox{margin-top:16px}
+  .inputbox.hide{display:none}
+  .slider{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:2px 0}
+  .slider::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:var(--fill)}
+  .slider::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;
+    box-shadow:0 1px 4px rgba(0,0,0,.3);margin-top:-11px;border:.5px solid rgba(0,0,0,.06)}
+  .valrow{display:flex;align-items:center;gap:10px;margin-top:6px}
+  .valrow input[type=number]{flex:1;border:1px solid var(--hairline);border-radius:10px;padding:9px 12px;
+    font:inherit;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);background:#fff}
+  .valrow .unit{font-size:13px;color:var(--sub);flex:0 0 auto}
+  .readout{font-size:13px;color:var(--sub);margin-top:8px}
+  .refsec{margin-top:18px}
+  .refsec:first-of-type{margin-top:10px}
+  .refhead{font-size:13.5px;font-weight:650;color:var(--ink);margin-bottom:8px}
+  .refnote{font-size:12px;color:var(--sub);margin-top:8px;line-height:1.6}
+  .codetable{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+  .codetable th,.codetable td{padding:7px 6px;border-bottom:1px solid var(--hairline);text-align:left}
+  .codetable th{color:var(--sub);font-weight:600;font-size:12px}
+  .codetable td.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent);font-weight:650}
+  .codetable tr:last-child td{border-bottom:none}
+  .readout b{color:var(--ink);font-weight:650}
+
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--hairline);background:#fff;border-radius:999px;padding:8px 13px;font-size:14px;
+    cursor:pointer;transition:.15s;font:inherit;color:var(--ink)}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+
+  /* focus */
+  .foc{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px}
+  .foc .r{font-size:13px;color:var(--sub)}
+  .foc .w{font-size:15px;font-weight:650;color:var(--accent)}
+  .foc.hint{font-size:13px;color:var(--ink);margin-top:8px;background:var(--bg);padding:10px 12px;border-radius:12px}
+
+  /* auto distance */
+  /* 取景框 = 屏幕上按相纸比例开的孔：尺寸由 JS 按「视口内能 1:1 显示的最大尺寸」算，
+     --frame-w / --frame-h 由 applyFrameSize() 写进元素；aspect-ratio 只在 JS 未执行时兜底 */
+  .camwrap{position:relative;margin-top:14px;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:var(--frame-ar,46/62);display:none}
+  .camwrap.on{display:block}
+  .camwrap video{width:100%;height:100%;object-fit:cover;display:block;background:#000}
+  .ret{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:40px;height:40px;pointer-events:none}
+  .ret::before,.ret::after{content:"";position:absolute;background:rgba(255,255,255,.9)}
+  .ret::before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%)}
+  .ret::after{top:50%;left:0;height:2px;width:100%;transform:translateY(-50%)}
+  .ret .dot{position:absolute;left:50%;top:50%;width:12px;height:12px;border:2px solid rgba(255,255,255,.95);border-radius:50%;transform:translate(-50%,-50%)}
+  .camstatus{font-size:13px;color:var(--sub);margin-top:10px;display:none}
+  .camstatus.on{display:block}
+  .camstatus b{color:var(--ink);font-weight:650}
+  .camstatus .tag{color:var(--green);font-weight:650;margin-left:2px}
+  .calrow{display:none;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .calrow.on{display:flex}
+  .calrow button{font:inherit;font-size:12.5px;color:var(--accent);background:rgba(0,122,255,.08);border:0;border-radius:999px;padding:6px 12px;cursor:pointer}
+  .seg.disabled{opacity:.45;pointer-events:none}
+  select.sel{flex:1;min-width:0;border:1px solid var(--hairline);border-radius:10px;padding:9px 10px;
+    font:inherit;font-size:15px;font-weight:600;color:var(--ink);background:#fff;-webkit-appearance:none;appearance:none}
+
+  /* reference */
+  details{margin-top:16px}
+  details summary{cursor:pointer;list-style:none;font-size:15px;font-weight:600;color:var(--accent)}
+  details summary::-webkit-details-marker{display:none}
+  details summary::before{content:"▸ ";transition:.15s;display:inline-block}
+  details[open] summary::before{transform:rotate(90deg)}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  td,th{padding:7px 6px;text-align:left;border-bottom:1px solid var(--hairline)}
+  th{color:var(--sub);font-weight:500;font-size:12px}
+  td.num{font-variant-numeric:tabular-nums}
+  .formula{font-size:12.5px;color:var(--sub);margin-top:10px;line-height:1.6}
+
+  footer{font-size:11px;color:var(--sub);text-align:center;margin-top:22px;line-height:1.6}
+
+  /* 悬浮警示条 */
+  #warnLayer{position:fixed;top:0;left:0;right:0;z-index:60;padding:calc(env(safe-area-inset-top) + 8px) 12px 0;pointer-events:none}
+  .warnstrip{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;background:#fff;border-radius:14px;
+    box-shadow:0 4px 18px rgba(0,0,0,.16);padding:11px 12px;margin-bottom:8px;font-size:13px;line-height:1.42;
+    animation:drop .3s ease;transition:opacity .35s, transform .35s}
+  .warnstrip.fadeout{opacity:0;transform:translateY(-8px)}
+  .warnstrip .ico{font-size:16px;line-height:1.25;flex:0 0 auto}
+  .warnstrip .txt{flex:1}
+  .warnstrip .close{margin-left:2px;color:#8E8E93;font-size:15px;line-height:1;padding:2px 4px;background:none;border:0;cursor:pointer}
+  .warnstrip.amber{border-left:4px solid #FF9500}
+  .warnstrip.amber .ico{color:#FF9500}
+  .warnstrip.danger{border-left:4px solid #FF3B30}
+  .warnstrip.danger .ico{color:#FF3B30}
+  @keyframes drop{from{transform:translateY(-16px);opacity:0}to{transform:translateY(0);opacity:1}}
+
+  /* 一键自动 悬浮扫描 */
+  #autoScan{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:24px}
+  #autoScan.on{display:flex}
+  .scanCard{background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 16px 60px rgba(0,0,0,.4);width:min(84vw,340px)}
+  .scanVideoWrap{position:relative;aspect-ratio:var(--frame-ar,46/62);background:#000}
+  #scanVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+    filter:blur(10px) saturate(.6) brightness(1.18);animation:scanFocus 1.6s ease forwards}
+  .scanLabel{position:absolute;left:0;right:0;bottom:0;padding:14px 12px;color:#fff;font-size:14px;text-align:center;
+    background:linear-gradient(180deg,transparent,rgba(0,0,0,.72))}
+  @keyframes scanFocus{from{filter:blur(10px) saturate(.6) brightness(1.18)}to{filter:blur(0) saturate(1) brightness(1)}}
+  /* 结果弹窗 */
+  #scanResult{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:28px;background:rgba(0,0,0,.35)}
+  #scanResult.on{display:flex}
+  .srCard{background:#fff;border-radius:18px;padding:18px;width:min(88vw,340px);box-shadow:0 16px 50px rgba(0,0,0,.35);animation:pop .3s ease}
+  .srTitle{font-size:15px;font-weight:700;margin-bottom:10px}
+  .srBody{font-size:14px;line-height:1.7}
+  @keyframes pop{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
+
+  /* toast */
+  #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%) translateY(20px);
+    background:rgba(28,28,30,.92);color:#fff;font-size:13px;padding:10px 16px;border-radius:999px;opacity:0;
+    transition:.25s;pointer-events:none;max-width:86vw;text-align:center}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div id="splash">
+  <div class="polaroid" id="polaroid">
+    <div class="photo">
+      <div class="pinner">
+        <div class="plogo"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="#fff" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6" fill="#fff"/></svg></div>
+        <div class="ptitle" id="splashTitle">instax 测光</div>
+        <div class="psub" id="splashSub">instax mini 99 · 曝光助手</div>
+      </div>
+      <div class="milk"></div>
+    </div>
+    <div class="pfoot" id="pfoot">正在显影…</div>
+  </div>
+  <div class="swatches" id="frameSwatches"></div>
+</div>
+
+<header>
+  <div class="hd">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="#fff" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6" fill="#fff"/></svg>
+    </div>
+    <div>
+      <h1 id="hdTitle">instax 测光</h1>
+      <div class="sub" id="hdSub">instax mini 99 · f/12.7 · ISO 800</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="gear" id="gearBtn" type="button" aria-label="设置" title="设置">⚙︎</button>
+  </div>
+</header>
+
+<div class="shell">
+
+  <!-- MASTER -->
+  <section class="card" style="margin-top:16px">
+    <div class="row">
+      <div>
+        <div class="t">一键自动</div>
+        <div class="c">自动测光 + 自动测距，对准主体即出推荐组合</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="autoAllSwitch"><span class="track"></span></label>
+    </div>
+  </section>
+
+  <!-- HERO -->
+  <section class="card hero">
+    <h2>推荐参数组合</h2>
+    <div class="bigrow">
+      <div class="ev"><span id="evVal">12.0</span><small>EV</small></div>
+      <div class="shut" id="shutterVal">1/200s</div>
+    </div>
+    <div class="tip" id="tipText">—</div>
+    <div class="readout" id="heroGeo">距离 <b>—</b> · 取景宽 <b>—</b></div>
+    <div class="tiles">
+      <div class="tile accent"><div class="k">补偿</div><div class="v" id="compVal">0</div></div>
+      <div class="tile"><div class="k">焦档</div><div class="v" id="focusVal">标准</div></div>
+      <div class="tile"><div class="k">模式</div><div class="v" id="modeVal">Normal</div></div>
+      <div class="tile"><div class="k">闪光</div><div class="v" id="flashVal">关</div></div>
+    </div>
+  </section>
+
+  <!-- METERING -->
+  <section class="card" id="secMeter">
+    <h2>测光</h2>
+    <div class="row">
+      <div>
+        <div class="t">自动测光</div>
+        <div class="c">环境光传感器，读不到则用相机测光</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="autoSwitch"><span class="track"></span></label>
+    </div>
+
+    <div class="camwrap" id="meterwrap">
+      <video id="meterVideo" autoplay muted playsinline></video>
+      <div class="ret"><span class="dot"></span></div>
+    </div>
+    <div class="camstatus" id="meterstatus">相机测光中（估算 EV）· <b id="meterEV">—</b></div>
+    <div class="readout" id="meterDbg" style="font-size:11px;line-height:1.5;word-break:break-all"></div>
+
+    <div class="seg" id="segMode" style="margin-top:16px">
+      <button data-mode="lux" class="on">照度</button>
+      <button data-mode="ev">EV</button>
+      <button data-mode="scene">场景</button>
+    </div>
+
+    <div class="inputbox" id="luxWrap">
+      <input type="range" class="slider" id="luxSlider" min="0" max="1000" value="500">
+      <div class="valrow">
+        <input type="number" id="luxNum" min="1" max="120000" value="1000">
+        <span class="unit">lux</span>
+      </div>
+    </div>
+
+    <div class="inputbox hide" id="evWrap">
+      <input type="range" class="slider" id="evSlider" min="2" max="16" step="0.1" value="12">
+      <div class="valrow">
+        <input type="number" id="evNum" min="2" max="16" step="0.1" value="12">
+        <span class="unit">EV</span>
+      </div>
+    </div>
+
+    <div class="inputbox hide" id="sceneWrap">
+      <div class="chips" id="sceneChips"></div>
+    </div>
+
+    <div class="readout" id="readout">环境光 <b>—</b> · 快门 <b>—</b></div>
+    <div class="readout" style="margin-top:2px" id="meterNote">mini 99 用单点 AE 测光（近似中央重点），请对准主体测光</div>
+  </section>
+
+  <!-- DISTANCE -->
+  <section class="card" id="secDist">
+    <h2>对焦距离</h2>
+    <div class="row">
+      <div>
+        <div class="t">自动测距</div>
+        <div class="c">相机对焦测距（近/中/远三档，估焦）</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="distSwitch"><span class="track"></span></label>
+    </div>
+
+    <div class="camwrap" id="camwrap">
+      <video id="camVideo" autoplay muted playsinline></video>
+      <div class="ret"><span class="dot"></span></div>
+    </div>
+    <div class="camstatus" id="camstatus">对准主体 · 对焦距离 <b id="fdVal">—</b><span class="tag" id="distTag"></span></div>
+    <div class="calrow" id="calrow">
+      <button id="calNear">近校准（0.4m）</button>
+      <button id="calFar">远校准（≥3m）</button>
+      <button id="calReset">恢复默认</button>
+    </div>
+
+    <div class="foc"><span class="r" id="focusRange">清晰区间 1.0–1.5m</span><span class="w" id="frameWidth">取景宽 ≈ 1.24m</span></div>
+    <div class="foc hint" id="focusHint">1–1.5m 最实（半身到七分身）；3m 外切风景。</div>
+
+    <div class="seg" id="segOrient" style="margin-top:14px">
+      <button data-ori="portrait" class="on">竖拍</button>
+      <button data-ori="landscape">横拍</button>
+    </div>
+    <div class="foc hint" id="parallaxHint" style="margin-top:10px"></div>
+  </section>
+
+  <!-- TIMER -->
+  <section class="card" id="secTimer">
+    <h2>倒计时</h2>
+    <div class="bigrow">
+      <div class="ev" style="font-size:46px" id="timerDisp">10</div>
+      <div class="shut">秒</div>
+    </div>
+    <div class="chips" id="timerChips" style="margin-top:12px">
+      <button class="chip on" data-s="10">自拍 10s</button>
+      <button class="chip" data-s="6.5">闪光 6.5s</button>
+    </div>
+    <div class="valrow" style="margin-top:12px">
+      <span class="unit">基准秒</span>
+      <input type="number" id="timerBase" min="1" max="600" value="10" style="flex:1">
+    </div>
+    <div class="valrow" style="margin-top:8px">
+      <span class="unit">提前 n 秒（容错）</span>
+      <input type="number" id="timerN" min="0" max="600" value="0" style="flex:1">
+    </div>
+    <div class="readout" id="timerActual">实际倒计时 = 10 秒</div>
+    <div class="readout" style="margin-top:2px">未与相机连线会不同步：减 n 秒作容错，App 到点响时相机自拍约还剩 n 秒。</div>
+    <div class="seg" id="timerCtrl" style="margin-top:12px">
+      <button id="timerStart" class="on">开始</button>
+      <button id="timerStop">重置</button>
+    </div>
+  </section>
+
+  <!-- REFERENCE -->
+  <details>
+    <summary>参考表与换算</summary>
+
+        <div class="refsec">
+      <div class="refhead" id="refShutterHead">快门参考</div>
+      <table id="refTable">
+        <thead><tr><th>EV</th><th>理论快门</th><th>典型场景</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="refnote" id="refShutterNote"></div>
+    </div>
+
+    <div class="refsec">
+      <div class="refhead">换算公式</div>
+      <div class="formula" id="refFormula"></div>
+    </div>
+
+    <div class="refsec" id="refCompSec">
+      <div class="refhead">曝光补偿</div>
+      <table class="codetable">
+        <thead><tr><th>档位</th><th>曝光变化</th><th>什么时候用</th></tr></thead>
+        <tbody id="refCompBody"></tbody>
+      </table>
+      <div class="refnote">补偿是在相机自动测光结果上再加偏移；没有补偿拨盘的机型只按自动测光拍。</div>
+    </div>
+
+    <div class="refsec" id="refModeSec">
+      <div class="refhead">拍摄模式</div>
+      <table class="codetable">
+        <thead><tr><th>档位</th><th>中文名</th><th>什么时候用</th></tr></thead>
+        <tbody id="refModeBody"></tbody>
+      </table>
+      <div class="refnote" id="refModeNote"></div>
+    </div>
+
+    <div class="refsec" id="refFxSec">
+      <div class="refhead">色彩效果（mini 99 专属）</div>
+      <table class="codetable">
+        <thead><tr><th>代号</th><th>效果</th><th>画面变化</th></tr></thead>
+        <tbody id="refFxBody"></tbody>
+      </table>
+      <div class="refnote">拨到哪一档，相机就用对应颜色照亮相纸；同一档在不同光线下浓淡略有差别。</div>
+    </div>
+  </details>
+
+  <footer id="footNote">仅作拍摄参考 · instax mini 相纸 ISO 800 · 非富士官方应用</footer>
+</div>
+
+
+<!-- SETTINGS SHEET（点右上角齿轮打开） -->
+<div id="settingsSheet" aria-hidden="true">
+  <div class="sheetCard" role="dialog" aria-label="设置">
+    <div class="sheetHead"><b>设置</b><button id="settingsDone" type="button">完成</button></div>
+    <div class="valrow" style="margin-top:4px;gap:8px">
+      <span class="unit" style="flex:0 0 auto">机型</span>
+      <select class="sel" id="modelSel" aria-label="机型"></select>
+    </div>
+    <div class="readout" id="modelHint" style="margin-top:6px;font-size:12px"></div>
+    <div class="valrow" style="margin-top:12px;gap:8px">
+      <span class="unit" style="flex:0 0 auto">取景方向</span>
+      <select class="sel" id="meterRotSel" aria-label="取景方向">
+        <option value="-1">自动（跟相机一样）</option>
+        <option value="0">不偏移</option>
+        <option value="90">再转 90°</option>
+        <option value="180">再转 180°</option>
+        <option value="270">再转 270°</option>
+      </select>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div><div class="t">取景镜像</div><div class="c">左右翻转（画面左右与实际相反时打开）</div></div>
+      <label class="switch"><input type="checkbox" id="meterMirror"><span class="track"></span></label>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <div><div class="t">测光模块</div><div class="c">显示 / 隐藏测光卡片</div></div>
+      <label class="switch"><input type="checkbox" id="showMeter" checked><span class="track"></span></label>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <div><div class="t">对焦距离模块</div><div class="c">显示 / 隐藏对焦距离卡片</div></div>
+      <label class="switch"><input type="checkbox" id="showDist" checked><span class="track"></span></label>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <div><div class="t">倒计时模块</div><div class="c">显示 / 隐藏倒计时卡片</div></div>
+      <label class="switch"><input type="checkbox" id="showTimer" checked><span class="track"></span></label>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <div><div class="t">开场动画</div><div class="c">启动时播放显像动画（下次启动生效）</div></div>
+      <label class="switch"><input type="checkbox" id="showSplash" checked><span class="track"></span></label>
+    </div>
+    <div class="valrow" style="margin-top:16px">
+      <span class="unit">扫描时长</span>
+      <input type="number" id="scanDur" min="1" max="10" step="0.5" value="3.2" style="flex:1">
+      <span class="unit">秒</span>
+    </div>
+  </div>
+</div>
+
+<div id="autoScan">
+  <div class="scanCard">
+    <div class="scanVideoWrap">
+      <video id="scanVideo" autoplay muted playsinline></video>
+      <div class="ret"><span class="dot"></span></div>
+      <div class="scanLabel">对准主体 · 自动测光测距中…<span id="scanLive"></span></div>
+    </div>
+    <div class="readout" id="scanDbg" style="font-size:10px;line-height:1.4;padding:6px 10px 8px;word-break:break-all"></div>
+  </div>
+</div>
+<div id="scanResult">
+  <div class="srCard">
+    <div class="srTitle">测光测距完成</div>
+    <div class="srBody" id="scanResultBody"></div>
+  </div>
+</div>
+
+<div id="warnLayer"></div>
+
+<div id="toast"></div>
+
+<script>
+/* ---- 基础状态（原脚本保留部分） ---- */
+const $=id=>document.getElementById(id);
+let mode='lux', ev=12, distVal=1.2, autoOn=false, sensor=null;
+/* 设备朝向：90/270 时画框转成横排（框的位置不变，只换宽高比） */
+let deviceRot=0;
+
+/* ===== 机型数据（参数取自富士官方规格页，2026-12 核对） =====
+   每个机型只描述「相机侧」差异：画幅、镜头焦距/光圈、快门范围、自动测光 LV 范围、
+   补偿/模式/色彩效果、对焦档。测光本身（EV）与机型无关。
+   tiers：按 EV 从低到高给出「补偿 / 模式 / 闪光 / 提示」，第一个 e < maxEv 的生效。 */
+const FILMS = {
+  mini:   {label:'instax mini',   w:46, h:62, ar:'46/62', paper:'相纸 54×86mm｜画面 46×62mm'},
+  square: {label:'instax SQUARE', w:62, h:62, ar:'1/1',   paper:'相纸 86×72mm｜画面 62×62mm'},
+  wide:   {label:'instax WIDE',   w:62, h:99, ar:'62/99', paper:'相纸 86×108mm｜画面 62×99mm（竖拍）'}
+};
+function zone(max, label, range, hint){ return {max:max, label:label, range:range, hint:hint}; }
+/* 无手动控制的机型：自动曝光 + 常亮闪光，只按 LV 范围给提示 */
+function autoTiers(lo, hi, flashMid, opt){
+  opt = opt || {};
+  return [
+    {maxEv:lo, comp:'—', mode:'自动', flash:(opt.flashUnder||'开'),
+      tip:'低于相机自动测光范围下限（LV '+lo.toFixed(1)+'）：快门已到最慢，会欠曝——靠近主体、开闪光或补光。'+(opt.underTip||'')},
+    {maxEv:hi, comp:'—', mode:(opt.modeMid||'自动'), flash:flashMid,
+      tip:opt.midTip||'自动曝光能覆盖这段亮度；主体在闪光有效距离内最稳。'},
+    {maxEv:999, comp:'—', mode:(opt.modeOver||'自动'), flash:(opt.flashOver||flashMid),
+      tip:'高于上限（LV '+hi.toFixed(1)+'）：自动曝光会过曝——找阴影、背对强光，别在正午直射下拍。'}
+  ];
+}
+
+const MODELS = {
+  /* ---------------- mini 系列 ---------------- */
+  mini99: {
+    film:'mini', name:'instax mini 99', short:'mini 99', f:60, n:12.7, iso:800,
+    shutter:[1.8, 1/400], bulb:10, lv:[5.0, 14.8], flashRange:[0.3, 2.7],
+    focus:[zone(0.6,'微距/自拍','清晰 0.37–0.45m','主体放 0.4m 左右最实，别贴太近。'),
+           zone(3,'标准','清晰 1.0–1.5m','1–1.5m 最实（半身到七分身）；3m 外切风景。'),
+           zone(999,'风景','清晰 2.9m–∞','对在超焦距，远处都实。')],
+    tiers:[
+      {maxEv:4.0, comp:'B 门', mode:'B 门', flash:'关', tip:'超出自动测光（快门需 >1.8s）。上三脚架，按住 B 门 2–10s，风景档。'},
+      {maxEv:7.0, comp:'L+', mode:'室内', flash:'开', tip:'慢同步+闪光：人像距 1–2m（闪光有效 ≤2.7m），背景留光，靠墙或三脚架稳住。'},
+      {maxEv:9.5, comp:'L', mode:'室内', flash:'开', tip:'室内模式提亮背景；只拍人时 Normal+闪光也可以。'},
+      {maxEv:11.5, comp:'0', mode:'Normal', flash:'自动', tip:'阴天/树荫，自动闪光可补脸（2m 内有效）。'},
+      {maxEv:13.0, comp:'0', mode:'Normal', flash:'关', tip:'自然光直出；动态主体可切「运动」模式。'},
+      {maxEv:14.8, comp:'D–', mode:'Normal', flash:'关', tip:'抵消 1/400s 快门上限造成的过曝（约 –1.7EV）。'},
+      {maxEv:999, comp:'D–', mode:'Normal', flash:'关', tip:'极亮（雪地/沙滩）：D– 仍可能偏亮，找阴影或加遮光。'}
+    ],
+    comp:[['D–','−1.7EV','雪地/正午压暗，抵消快门上限'],['D','−0.7EV','明亮场景略压'],
+          ['0','0','按测光直出'],['L','+0.7EV','阴天略提亮'],['L+','+1.0EV','室内/傍晚提亮']],
+    modes:[['Normal','标准','白天自然光、一般场景'],['室内','Indoor','室内/傍晚，慢同步打亮背景'],
+           ['运动','Sport','动态主体，快门更快'],['B 门','Bulb','夜景/光轨，按住 2–10s'],
+           ['双重曝光','Double','同一张相纸叠两次画面']],
+    effects:[['FG','褪色绿','偏青、低饱和，老胶片感'],['WT','暖调','整体偏暖黄，肤色与黄昏更好看'],
+             ['LB','浅蓝','偏冷蓝，天空、水面更清透'],['SM','柔洋红','淡粉洋红，人像更甜'],
+             ['SE','棕褐','怀旧棕调，复古味'],['LL','漏光','边角漏光，废片/胶片味']]
+  },
+  mini90: {
+    film:'mini', name:'instax mini 90', short:'mini 90', f:60, n:12.7, iso:800,
+    shutter:[1.8, 1/400], bulb:10, lv:[5.0, 15.5], flashRange:[0.3, 2.7],
+    focus:[zone(0.6,'微距','清晰 0.37–0.45m','微距模式自动收光圈到 F22：0.3–0.6m，别用闪光直打太近。'),
+           zone(3,'标准','清晰 1.0–1.5m','1–1.5m 最实；3m 外切风景。'),
+           zone(999,'风景','清晰 2.9m–∞','对在超焦距，远处都实。')],
+    tiers:[
+      {maxEv:4.0, comp:'B 门', mode:'B 门', flash:'关', tip:'超出自动测光范围：上三脚架，B 门 2–10s。'},
+      {maxEv:7.0, comp:'L+', mode:'派对', flash:'开', tip:'派对模式＝闪光+慢门：人物亮、背景也留一点光，1–2m 内最稳。'},
+      {maxEv:9.5, comp:'L+', mode:'派对', flash:'开', tip:'室内暗光用派对模式；只拍人也可以普通模式+闪光。'},
+      {maxEv:11.5, comp:'L', mode:'标准', flash:'自动', tip:'阴天/树荫：L 档略提亮，自动闪光补脸（2m 内）。'},
+      {maxEv:13.0, comp:'N', mode:'标准', flash:'关', tip:'自然光直出；动态主体切「儿童」模式（快门更快）。'},
+      {maxEv:15.5, comp:'D', mode:'标准', flash:'关', tip:'约 –0.7EV，压一下 1/400s 上限造成的过曝。'},
+      {maxEv:999, comp:'D', mode:'标准', flash:'关', tip:'极亮：D 只是补救，找阴影或加遮光。'}
+    ],
+    comp:[['D','−0.7EV','压亮'],['N','0','按测光直出'],['L','+0.7EV','阴天提亮'],['L+','+1.0EV','室内/傍晚提亮']],
+    modes:[['派对','Party','闪光+慢同步，室内聚会'],['儿童','Kids','快门更快，抓拍好动小孩'],
+           ['风景','Landscape','3m 外远景'],['双重曝光','Double','同一张相纸叠两次'],
+           ['B 门','Bulb','夜景/光轨，按住 2–10s'],['微距','Macro','0.3–0.6m，自动 F22']],
+    effects:null
+  },
+  mini41: {
+    film:'mini', name:'instax mini 41', short:'mini 41', f:60, n:12.7, iso:800,
+    shutter:[0.5, 1/250], lv:[5.0, 14.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'特写/自拍','0.3–0.5m','自拍就把镜头拧到 CLOSE-UP 档，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 14.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'0.5m 外自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['CLOSE-UP','特写/自拍','0.3–0.5m'],['普通','Normal','0.5m 外']],
+    effects:null
+  },
+  mini13: {
+    film:'mini', name:'instax mini 13', short:'mini 13', f:60, n:12.7, iso:800,
+    shutter:[0.5, 1/250], lv:[5.0, 14.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'特写/自拍','0.3–0.5m','自拍就把镜头拧到 CLOSE-UP 档，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 14.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'0.5m 外自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['CLOSE-UP','特写/自拍','0.3–0.5m'],['普通','Normal','0.5m 外']],
+    effects:null
+  },
+  mini12: {
+    film:'mini', name:'instax mini 12', short:'mini 12', f:60, n:12.7, iso:800,
+    shutter:[0.5, 1/250], lv:[5.0, 14.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'特写/自拍','0.3–0.5m','自拍就把镜头拧到 CLOSE-UP 档，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 14.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'0.5m 外自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['CLOSE-UP','特写/自拍','0.3–0.5m'],['普通','Normal','0.5m 外']],
+    effects:null
+  },
+  mini11: {
+    film:'mini', name:'instax mini 11', short:'mini 11', f:60, n:12.7, iso:800,
+    shutter:[0.5, 1/250], lv:[5.0, 14.5], flashRange:[0.3, 2.7],
+    focus:[zone(0.5,'自拍/特写','0.3–0.5m','拉出镜头环进入自拍模式，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 14.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'0.5m 外自动曝光；主体在 0.3–2.7m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['自拍','Selfie','镜头环拉出自拍模式，0.3–0.5m'],['普通','Normal','0.5m 外']],
+    effects:null
+  },
+  mini40: {
+    film:'mini', name:'instax mini 40', short:'mini 40', f:60, n:12.7, iso:800,
+    shutter:[0.5, 1/250], lv:[5.0, 14.5], flashRange:[0.3, 2.7],
+    focus:[zone(0.5,'自拍/特写','0.3–0.5m','拉出镜头环进入自拍模式，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 14.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'0.5m 外自动曝光；主体在 0.3–2.7m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['自拍','Selfie','镜头环拉出自拍模式，0.3–0.5m'],['普通','Normal','0.5m 外']],
+    effects:null
+  },
+  mini7plus: {
+    film:'mini', name:'instax mini 7+', short:'mini 7+', f:60, n:12.7, iso:800,
+    shutter:[1/60, 1/60], fixedShutter:1/60, lv:[5.0, 14.5], flashRange:[0.6, 2.7],
+    focus:[zone(999,'固定对焦','0.6m–∞','固定对焦 0.6m 起；比这更近一定虚。')],
+    tiers:[
+      {maxEv:9.0, comp:'Hi-Key', mode:'Hi-Key', flash:'自动', tip:'1/60 固定快门，暗处只能靠闪光；拍人开 Hi-Key 提亮。'},
+      {maxEv:13.0, comp:'正常', mode:'正常', flash:'自动', tip:'1/60 + f/12.7 的舒适区，闪光会自动补（0.6–2.7m）。'},
+      {maxEv:999, comp:'正常', mode:'正常', flash:'自动', tip:'1/60 固定快门，强光会过曝：找阴影、背对阳光，别拍正午直射。'}
+    ],
+    comp:null,
+    modes:[['正常','Normal','一般场景'],['Hi-Key','Hi-Key','暗处/人像提亮']],
+    effects:null
+  },
+  /* ---------------- SQUARE 系列 ---------------- */
+  square2: {
+    film:'square', name:'instax SQUARE 2', short:'SQUARE 2', f:65.75, n:12.6, iso:800,
+    shutter:[0.5, 1/400], lv:[5.0, 15.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'特写','0.3–0.5m','CLOSE-UP 档，0.3–0.5m。'),
+           zone(3,'标准','0.5–3m','STANDARD 档，1–2m 最稳。'),
+           zone(999,'远景','3m–∞','LANDSCAPE 档，对在超焦距。')],
+    tiers:autoTiers(5.0, 15.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      modeOver:'远景',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['特写','CLOSE-UP','0.3–0.5m'],['标准','STANDARD','0.5–3m'],['远景','LANDSCAPE','3m 外']],
+    effects:null
+  },
+  sq40: {
+    film:'square', name:'instax SQUARE SQ40', short:'SQ40', f:65.75, n:12.6, iso:800,
+    shutter:[0.5, 1/400], lv:[5.0, 15.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'自拍/特写','0.3–0.5m','拍自己就拧到 SELFIE 档，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 15.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['自拍','SELFIE','0.3–0.5m'],['标准','标准','0.5m 外']],
+    effects:null
+  },
+  sq6: {
+    film:'square', name:'instax SQUARE SQ6', short:'SQ6', f:65.75, n:12.6, iso:800,
+    shutter:[1.6, 1/400], lv:[5.0, 15.5], flashRange:[0.3, 2.7],
+    focus:[zone(0.5,'微距','0.3–0.5m','MACRO 档；微距模式下闪光改为自动补光。'),
+           zone(2,'标准','0.5–2m','标准档，1–1.5m 最稳。'),
+           zone(999,'远景','2m–∞','远景档，对在超焦距。')],
+    tiers:[
+      {maxEv:5.0, comp:'—', mode:'自动', flash:'开', tip:'低于自动测光下限（LV 5.0）：快门已到最慢，会欠曝——靠近主体或补光。'},
+      {maxEv:8.0, comp:'—', mode:'自动', flash:'开', tip:'暗光：闪光自动补，主体 0.3–2.7m 内。'},
+      {maxEv:11.5, comp:'—', mode:'自动', flash:'自动', tip:'室内/树荫：自动曝光+闪光能覆盖。'},
+      {maxEv:15.5, comp:'D', mode:'自动', flash:'关', tip:'约 –0.7EV，压 1/400s 上限造成的过曝。'},
+      {maxEv:999, comp:'D', mode:'自动', flash:'关', tip:'极亮：D 只是补救，找阴影或加遮光。'}
+    ],
+    comp:[['D','−0.7EV','压亮'],['L','+0.7EV','提亮']],
+    modes:[['自动','Auto','默认，自动判断'],['自拍','Selfie','对着自拍镜'],['微距','Macro','0.3–0.5m'],
+           ['远景','Landscape','2m 外'],['双重曝光','Double','同一张相纸叠两次']],
+    effects:null
+  },
+  sq1: {
+    film:'square', name:'instax SQUARE SQ1', short:'SQ1', f:65.75, n:12.6, iso:800,
+    shutter:[0.5, 1/400], lv:[5.0, 15.5], flashRange:[0.3, 2.2],
+    focus:[zone(0.5,'自拍/特写','0.3–0.5m','拍自己就拧到 SELFIE 档，0.3–0.5m。'),
+           zone(999,'标准','0.5m–∞','0.5m 外都能对，1–2m 最稳。')],
+    tiers:autoTiers(5.0, 15.5, '常闪（不可关）', {
+      underTip:'本机快门最慢 1/2s。',
+      midTip:'自动曝光；主体在 0.3–2.2m 内闪光才有效。',
+      flashOver:'常闪（不可关）'}),
+    comp:null,
+    modes:[['自拍','SELFIE','0.3–0.5m'],['标准','标准','0.5m 外']],
+    effects:null
+  },
+  /* ---------------- WIDE 系列 ---------------- */
+  wide400: {
+    film:'wide', name:'instax WIDE 400', short:'WIDE 400', f:95, n:14, iso:800,
+    shutter:[1/64, 1/200], lv:[10.5, 15.0], flashRange:[0.9, 3.0],
+    focus:[zone(3,'普通','0.9–3m','普通档 0.9–3m；比 0.9m 近对不上。'),
+           zone(999,'远景','3m–∞','远景档，对在超焦距。')],
+    tiers:autoTiers(10.5, 15.0, '自动', {
+      underTip:'本机最慢 1/64s，暗处基本只能靠闪光（0.9–3m）。',
+      midTip:'普通模式 0.9–3m；远处切「远景」。',
+      modeMid:'普通',
+      modeOver:'远景',
+      flashOver:'关'}),
+    comp:null,
+    modes:[['普通','Normal','0.9–3m'],['远景','Landscape','3m 外']],
+    effects:null
+  },
+  wide300: {
+    film:'wide', name:'instax WIDE 300', short:'WIDE 300', f:95, n:14, iso:800,
+    shutter:[1/64, 1/200], lv:[10.5, 15.0], flashRange:[0.9, 3.0],
+    focus:[zone(3,'普通','0.9–3m','普通档 0.9–3m；比 0.9m 近对不上。'),
+           zone(999,'远景','3m–∞','远景档，对在超焦距。')],
+    tiers:[
+      {maxEv:10.5, comp:'—', mode:'普通', flash:'开', tip:'低于自动测光下限（LV 10.5）：1/64s 已是最慢，必须闪光或换更亮的地方。'},
+      {maxEv:12.3, comp:'—', mode:'普通', flash:'自动', tip:'这段亮度是 WIDE 的舒适区，普通模式即可（0.9–3m）。'},
+      {maxEv:15.0, comp:'D', mode:'普通', flash:'关', tip:'约 –0.7EV；远处切「远景」。'},
+      {maxEv:999, comp:'D', mode:'远景', flash:'关', tip:'极亮：1/200s 上限会过曝，D 只是补救，尽量找阴影。'}
+    ],
+    comp:[['D','−0.7EV','压亮'],['L','+0.7EV','提亮']],
+    modes:[['普通','Normal','0.9–3m'],['远景','Landscape','3m 外']],
+    effects:null
+  }
+};
+
+/* ---- 当前机型 ---- */
+let modelKey = (function(){ try{ var v=localStorage.getItem('mini99_model_v3'); return MODELS[v]?v:'mini99'; }catch(e){ return 'mini99'; } })();
+function curModel(){ return MODELS[modelKey] || MODELS.mini99; }
+function modelC(M){ return (M.n*M.n*100)/M.iso; }
+
+const stops=[400,320,250,200,160,125,100,80,60,50,40,30,25,20,15,13,10,8,6,5,4,3,2.5,2,1.6,1.3,1];
+
+function luxToEV(l){return Math.log2(l/2.5)}
+function evToLux(e){return 2.5*Math.pow(2,e)}
+function evToShutter(e){return modelC(curModel())/Math.pow(2,e)}
+/* 取景/推荐里用「接近相机档位」的好看写法 */
+function shutterLabel(t){
+  if(t>=1) return (Math.round(t*10)/10)+'s';
+  let inv=1/t, best=stops[0];
+  for(const s of stops){ if(Math.abs(Math.log2(s/inv))<Math.abs(Math.log2(best/inv))) best=s; }
+  return '1/'+best+'s';
+}
+/* 参考表里用精确值（不受常见档位表限制） */
+function shutterExact(t){
+  if(t>=1) return (Math.round(t*10)/10)+'s';
+  return '1/'+Math.round(1/t)+'s';
+}
+function rangeText(M){
+  if(M.fixedShutter) return shutterExact(M.fixedShutter)+'（固定）';
+  return shutterExact(M.shutter[0])+' – '+shutterExact(M.shutter[1]);
+}
+function fmtEv(e){return e.toFixed(1)}
+function fmtLux(l){ return l>=1000 ? (l/1000).toFixed(1)+'k' : Math.round(l); }
+function zoneFocus(M,d){
+  for(let i=0;i<M.focus.length;i++){ if(d<=M.focus[i].max) return M.focus[i]; }
+  return M.focus[M.focus.length-1];
+}
+function flashOn(f){ return !!f && !(f==='关' || f.indexOf('关')===0); }
+
+function recommend(e,d){
+  const M=curModel(), FL=FILMS[M.film]||FILMS.mini;
+  const C=modelC(M);
+  const tIdeal=C/Math.pow(2,e);
+  const tSlow=M.shutter[0], tFast=M.shutter[1];
+  const t=Math.min(tSlow,Math.max(tFast,tIdeal));
+  const shutter=shutterLabel(M.fixedShutter||t);
+  let tier=M.tiers[M.tiers.length-1];
+  for(const x of M.tiers){ if(e<x.maxEv){ tier=x; break; } }
+  let tip=tier.tip;
+  if(M.fixedShutter){
+    tip='快门固定 '+shutter+'。'+tip;
+  } else if(tIdeal<tFast-1e-9){
+    tip='理论要 '+shutterExact(tIdeal)+'，本机最快 '+shutterExact(tFast)+'，会过曝。'+tip;
+  } else if(tIdeal>tSlow+1e-9){
+    tip='理论要 '+shutterExact(tIdeal)+'，本机最慢 '+shutterExact(tSlow)+'，会欠曝。'+tip;
+  }
+  const focus=zoneFocus(M,d);
+  const warnings=[];
+  if(focus.max<1 && flashOn(tier.flash)) warnings.push({id:'subjectHot',ico:'⚠️',type:'danger',text:'近摄+闪光会「人物太亮/过曝发白」——关闪光或退到 1m 外。'});
+  if(flashOn(tier.flash) && tier.mode.indexOf('室内')<0 && tier.mode.indexOf('派对')<0 && tier.mode.indexOf('B')<0)
+    warnings.push({id:'bgDark',ico:'💡',type:'amber',text:'开闪会「人物亮、四周暗」（压光）——想避免就切「室内/派对」慢同步，或补环境光。'});
+  const width=d*(isLandscape()?FL.h:FL.w)/M.f;
+  return {shutter:shutter, comp:tier.comp, mode:tier.mode, flash:tier.flash, tip:tip, focus:focus,
+          width:(width<10?width.toFixed(2)+'m':Math.round(width)+'m'), warnings:warnings};
+}
+
+/* ---- 按机型刷新：标题、取景框比例、参考表 ---- */
+function isLandscape(){ return deviceRot===90 || deviceRot===270; }
+function frameArStr(){
+  // 2.0.27：框比例固定不变（相纸竖排比例），不随手机方向变化
+  return FILMS[curModel().film].ar;
+}
+/* 取景框尺寸：按相纸比例取「屏幕能 1:1 显示的最大尺寸」，比屏幕大就等比缩到屏幕内。
+   1 相机像素对 1 屏幕像素，所以框在屏幕上占多大，框里就能看到多少相机像素。 */
+function frameBoxPx(){
+  const FL=FILMS[curModel().film];
+  const ar=(FL.w===FL.h)?1:(FL.w/FL.h);   // 宽/高：固定竖排比例
+  const vw=window.innerWidth||360, vh=window.innerHeight||640;
+  const pad=12;                                // 框到屏幕边缘留一点
+  const maxW=Math.min(vw-pad*2, 430-pad*2);    // 不超过页面容器宽（桌面端 430）
+  const maxH=Math.max(160, vh-96);             // 框整体落在视口内（上面有吸顶 header）
+  let w=maxW, h=w/ar;
+  if(h>maxH){ h=maxH; w=h*ar; }
+  return {w:Math.round(w), h:Math.round(h)};
+}
+/* 把框铺到算出来的尺寸上；悬浮小窗：收进卡片内容区，不破出卡片 */
+function applyFrameSize(){
+  const s=frameBoxPx();
+  ['meterwrap','camwrap'].forEach(function(id){
+    const el=$(id); if(!el) return;
+    let cw=0;
+    try{
+      const card=el.parentElement, cs=getComputedStyle(card);
+      cw=card.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0);
+    }catch(e){}
+    let w=s.w, h=s.h;
+    if(cw>0 && w>cw){ w=cw; h=Math.round(w*s.h/s.w); }
+    el.style.width=w+'px';
+    el.style.height=h+'px';
+    el.style.marginLeft='0';
+  });
+}
+/* 原生回报设备朝向：框不变；画面方向跟相机一样（原生按世界正立处理） */
+window.Mini99_onDeviceRot=function(deg){
+  deg=((Math.round(deg/90)*90)%360+360)%360;
+  if(deg===deviceRot) return;
+  deviceRot=deg;
+  render();
+};
+
+function applyModel(){
+  const M=curModel(), FL=FILMS[M.film]||FILMS.mini;
+  document.documentElement.style.setProperty('--frame-ar',frameArStr());
+  try{ applyFrameSize(); }catch(e){}
+  try{ document.title=M.name+' 测光'; }catch(e){}
+  var el;
+  if((el=$('hdTitle'))) el.textContent='instax 测光';
+  if((el=$('hdSub'))) el.textContent=M.name+' · f/'+M.n+' · ISO '+M.iso;
+  if((el=$('splashTitle'))) el.textContent='instax 测光';
+  if((el=$('splashSub'))) el.textContent=M.name+' · 曝光助手';
+  if((el=$('meterNote'))) el.textContent=M.short+' 用单点 AE 测光（近似中央重点），请对准主体测光';
+  if((el=$('footNote'))) el.textContent='仅作拍摄参考 · '+FL.label+' 相纸 ISO '+M.iso+' · 非富士官方应用';
+  if((el=$('modelHint'))) el.textContent=FL.paper+'｜快门 '+rangeText(M)+'｜取景框 '+FL.ar.replace('/',':');
+  renderRefs();
+  render();
+  try{ if(window.__pushMeterFit) window.__pushMeterFit(); }catch(e){}
+}
+
+function renderRefs(){
+  const M=curModel(), C=modelC(M);
+  var el;
+  if((el=$('refShutterHead'))) el.textContent='快门参考（f/'+M.n+' · ISO '+M.iso+'）';
+  const tb=$('refTable') && $('refTable').querySelector('tbody');
+  if(tb){
+    tb.innerHTML='';
+    const rows=[[15,'雪地/沙滩'],[14.6,'晴天正午'],[14,'晴天'],[13,'薄云'],[12,'明亮阴天'],[11,'阴天'],
+                [10,'傍晚/窗边'],[9,'室内亮'],[8,'室内'],[7,'室内暗'],[6,'夜街'],[5,'夜']];
+    rows.forEach(function(r){
+      const t=C/Math.pow(2,r[0]);
+      let mark='';
+      if(M.fixedShutter) mark='（固定）';
+      else if(t>M.shutter[0]+1e-9) mark='（慢于下限）';
+      else if(t<M.shutter[1]-1e-9) mark='（快于上限）';
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td class="num">'+r[0]+'</td><td class="num">'+shutterExact(t)+mark+'</td><td>'+r[1]+'</td>';
+      tb.appendChild(tr);
+    });
+  }
+  if((el=$('refShutterNote')))
+    el.textContent='理论值（f/'+M.n+'、ISO '+M.iso+'）；本机快门范围 '+rangeText(M)+
+      '，超出部分相机会欠曝/过曝'+(M.bulb?'；B 门最长 '+M.bulb+'s':'')+'；闪光有效 '+
+      (M.flashRange?M.flashRange[0]+'–'+M.flashRange[1]+'m':'见说明书')+'。';
+  if((el=$('refFormula')))
+    el.innerHTML='快门　t = '+C.toFixed(2)+' / 2<sup>EV</sup>（秒）<br>'+
+      '测光　EV = log₂(lux / 2.5)（入射式）<br>'+
+      '范围　'+rangeText(M)+(M.bulb?'｜B 门 ≤ '+M.bulb+'s':'')+
+      '｜闪光有效 '+(M.flashRange?M.flashRange[0]+'–'+M.flashRange[1]+'m':'—');
+  const compSec=$('refCompSec');
+  if(compSec){
+    const body=$('refCompBody');
+    if(M.comp && M.comp.length){
+      compSec.style.display=''; body.innerHTML='';
+      M.comp.forEach(function(c){
+        const tr=document.createElement('tr');
+        tr.innerHTML='<td class="code">'+c[0]+'</td><td>'+c[1]+'</td><td>'+c[2]+'</td>';
+        body.appendChild(tr);
+      });
+    } else { compSec.style.display='none'; body.innerHTML=''; }
+  }
+  const modeSec=$('refModeSec');
+  if(modeSec){
+    const mb=$('refModeBody');
+    if(M.modes && M.modes.length){
+      modeSec.style.display=''; mb.innerHTML='';
+      M.modes.forEach(function(m){
+        const tr=document.createElement('tr');
+        tr.innerHTML='<td class="code">'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td>';
+        mb.appendChild(tr);
+      });
+    } else { modeSec.style.display='none'; mb.innerHTML=''; }
+  }
+  const fxSec=$('refFxSec');
+  if(fxSec){
+    const fb=$('refFxBody');
+    if(M.effects && M.effects.length){
+      fxSec.style.display=''; fb.innerHTML='';
+      M.effects.forEach(function(x){
+        const tr=document.createElement('tr');
+        tr.innerHTML='<td class="code">'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td>';
+        fb.appendChild(tr);
+      });
+    } else { fxSec.style.display='none'; fb.innerHTML=''; }
+  }
+}
+
+function render(){
+  const r=recommend(ev,curDist());
+  $('evVal').textContent=fmtEv(ev);
+  $('shutterVal').textContent=r.shutter;
+  $('tipText').textContent=r.tip;
+  $('compVal').textContent=r.comp;
+  $('focusVal').textContent=r.focus.label;
+  $('modeVal').textContent=r.mode;
+  $('flashVal').textContent=r.flash;
+  $('focusRange').textContent=r.focus.range;
+  $('frameWidth').textContent='取景宽 ≈ '+r.width;
+  $('focusHint').textContent=r.focus.hint;
+  $('parallaxHint').textContent=parallaxHint();
+  lastWarnings=r.warnings;
+  renderWarnings();
+  const lux=evToLux(ev);
+  $('readout').innerHTML='环境光 <b>'+fmtLux(lux)+' lx</b> · 快门 <b>'+r.shutter+'</b>';
+  const hg=$('heroGeo');
+  if(hg) hg.innerHTML='距离 <b>'+curDist().toFixed(1)+' m</b> · 取景宽 <b>'+r.width+'</b>';
+  if(scanActive) $('scanLive').textContent='EV '+fmtEv(ev)+' · '+curDist().toFixed(1)+'m';
+}
+
+/* ---- input wiring ---- */
+const luxSlider=$('luxSlider'), luxNum=$('luxNum'), evSlider=$('evSlider'), evNum=$('evNum');
+function setLux(l,fromSlider){ l=Math.max(1,Math.min(120000,l)); if(fromSlider) luxNum.value=Math.round(l);
+  const s=Math.round(Math.log10(l)/5.08*1000); luxSlider.value=s; ev=luxToEV(l); render(); }
+function setEV(e){ e=Math.max(2,Math.min(16,e)); ev=e; evSlider.value=e; evNum.value=e;
+  luxNum.value=Math.round(evToLux(e)); luxSlider.value=Math.round(Math.log10(evToLux(e))/5.08*1000); render(); }
+
+luxSlider.addEventListener('input',()=>{ const l=Math.pow(10,(luxSlider.value/1000)*5.08); setLux(l,true); });
+luxNum.addEventListener('input',()=>{ const v=parseFloat(luxNum.value); if(!isNaN(v)) setLux(v,false); });
+evSlider.addEventListener('input',()=>setEV(parseFloat(evSlider.value)));
+evNum.addEventListener('input',()=>{ const v=parseFloat(evNum.value); if(!isNaN(v)) setEV(v); });
+
+/* mode segmented */
+document.querySelectorAll('#segMode button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#segMode button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); mode=b.dataset.mode;
+  $('luxWrap').classList.toggle('hide',mode!=='lux');
+  $('evWrap').classList.toggle('hide',mode!=='ev');
+  $('sceneWrap').classList.toggle('hide',mode!=='scene');
+}));
+
+/* scene presets */
+const scenes=[
+  ['雪地/沙滩',15],['晴天正午',14.6],['晴天',14],['薄云',13],['阴天',12],
+  ['树荫',12.3],['室内窗边',10],['室内灯光',8],['夜晚街景',6],['夜景',3.5]
+];
+const chips=$('sceneChips');
+scenes.forEach(([n,e])=>{
+  const b=document.createElement('button'); b.className='chip'; b.textContent=n+' · '+fmtEv(e);
+  b.onclick=()=>{ document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on')); b.classList.add('on'); setEV(e); };
+  chips.appendChild(b);
+});
+
+/* distance slider */
+const distSlider=$('distSlider'), distNum=$('distNum');   /* 手动距离控件已移除，保留可空引用 */
+const zoneDist={near:0.4, mid:1.2, far:5.0};
+/* 状态行里的 #distTag / #fdVal 会被 innerHTML 重建，写入一律走这里，避免拿到 null 抛错 */
+function setDistTag(t){ const el=$('distTag'); if(el) el.textContent=t; }
+function setCamStatus(html){ const el=$('camstatus'); if(!el) return; el.innerHTML=html; el.classList.add('on'); }
+function zoneOf(d){ const z=zoneFocus(curModel(),d); return z.label; }
+function setDist(d){
+  d=Math.max(0.3,Math.min(10,d));
+  distVal=d;
+  if(distSlider) distSlider.value=d;
+  if(distNum) distNum.value=Math.round(d*10)/10;
+  const dz=$('distZone'); if(dz) dz.textContent=zoneOf(d);
+  render();
+}
+if(distSlider) distSlider.addEventListener('input',()=>{ autoDistOffByUser(); setDist(parseFloat(distSlider.value)); });
+if(distNum) distNum.addEventListener('input',()=>{ const v=parseFloat(distNum.value); autoDistOffByUser(); if(!isNaN(v)) setDist(v); });
+
+/* ---- shared camera ---- */
+let camStream=null, camTrack=null, camUsers=0, meterKind=null, meterTimer=null, meterEMA=null, capsCache=null, capsTried=false, apertureCache=null, scanActive=false, scanTimer=null;
+async function camAcquire(){
+  if(camStream){ camUsers++; return camTrack; }
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+  camStream=stream; camTrack=stream.getVideoTracks()[0]; camUsers=1;
+  return camTrack;
+}
+function camRelease(){
+  camUsers=Math.max(0,camUsers-1);
+  if(camUsers===0 && camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; camTrack=null; }
+  syncCamPreview();
+}
+function attachPreview(video,on){
+  if(on && camStream){ if(video.srcObject!==camStream) video.srcObject=camStream; video.play().catch(()=>{}); }
+  else if(video) video.srcObject=null;
+}
+function syncCamPreview(){
+  const scanOn = scanActive && camStream;
+  const distOn = !scanActive && distAutoOn && camStream;
+  const meterOn = !scanActive && (meterKind==='camera') && camStream && !distAutoOn;
+  $('autoScan').classList.toggle('on', !!scanOn || !!window.__scanFakeOn);
+  $('camwrap').classList.toggle('on', !!distOn || (meterActive && meterTarget==='camwrap'));
+  $('meterwrap').classList.toggle('on', !!meterOn || (meterActive && meterTarget==='meterwrap'));
+  attachPreview($('scanVideo'), !!scanOn);
+  attachPreview($('camVideo'), !!distOn);
+  attachPreview($('meterVideo'), !!meterOn);
+}
+
+/* ---- auto distance (camera autofocus → 3-zone estimate) ---- */
+let distAutoOn=false, distMode=null, distTimer=null, lastFD=null;
+let cal=(()=>{ try{ const c=JSON.parse(localStorage.getItem('mini99_cal')||'null'); return (c&&typeof c.near==='number')?c:{near:0.30,far:0.80}; }catch(e){ return {near:0.30,far:0.80}; } })();
+function saveCal(){ try{ localStorage.setItem('mini99_cal',JSON.stringify(cal)); }catch(e){} }
+function curDist(){ return distVal; }
+const distNames={near:'近 · 0.3–0.6m', mid:'中 · 0.6–3m', far:'远 · 3m+'};
+
+/* 旁轴视差取景提示 */
+let orientation='portrait';
+function parallaxHint(){
+  const d=curDist(), M=curModel();
+  const z0=M.focus[0], nearMax=(z0&&z0.max<1)?z0.max:0.6;
+  if(d<=nearMax){
+    return '旁轴视差｜微距档自带视差校正：用取景器里的瞄准标记套住主体（不是画面中心），'+(orientation==='portrait'?'竖拍':'横拍')+'同理。';
+  } else if(d<=3){
+    const dir = orientation==='portrait' ? '向上（朝取景器一侧）' : '朝取景器那一侧';
+    return '旁轴视差｜近中距离最明显：居中构图后，把相机'+dir+'轻微平移、再朝主体前推一点，避免人物偏一边或被裁。方向建议试拍一张校准。';
+  } else {
+    return '旁轴视差｜远距离几乎可忽略，正常居中构图即可。';
+  }
+}
+document.querySelectorAll('#segOrient button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#segOrient button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); orientation=b.dataset.ori; render();
+}));
+
+/* 悬浮警示条（压光 / 人物太亮）——5 秒后自动淡出 */
+const dismissed={};
+let lastWarnings=[], warnTimers=[];
+function clearWarnTimers(){ warnTimers.forEach(t=>{clearTimeout(t.t);clearTimeout(t.t2);}); warnTimers=[]; }
+function renderWarnings(){
+  const layer=$('warnLayer');
+  const active=lastWarnings.filter(w=>!dismissed[w.id]);
+  const sig=active.map(w=>w.id).join(',');
+  if(layer.dataset.sig===sig) return;   // 避免自动测距频繁重绘导致的闪烁
+  layer.dataset.sig=sig;
+  clearWarnTimers();
+  layer.innerHTML='';
+  active.forEach(w=>{
+    const el=document.createElement('div');
+    el.className='warnstrip '+w.type;
+    el.innerHTML='<span class="ico">'+w.ico+'</span><span class="txt">'+w.text+'</span><button class="close" aria-label="关闭">✕</button>';
+    const close=()=>{ dismissed[w.id]=true; renderWarnings(); };
+    el.querySelector('.close').onclick=close;
+    const t=setTimeout(()=>{ el.classList.add('fadeout'); }, 5000);   // 5s 开始淡出
+    const t2=setTimeout(close, 5400);                                  // 淡出动画结束后移除
+    warnTimers.push({t,t2});
+    layer.appendChild(el);
+  });
+}
+
+/* ---- 倒计时 ---- */
+let timerBase=10, timerN=0, timerLeft=10, timerInterval=null, timerRunning=false, audioCtx=null;
+function beep(freq,dur,vol){
+  try{
+    if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==='suspended') audioCtx.resume();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='square'; o.frequency.value=freq; g.gain.value=vol;
+    o.connect(g); g.connect(audioCtx.destination);
+    const t0=audioCtx.currentTime;
+    g.gain.setValueAtTime(vol,t0); g.gain.exponentialRampToValueAtTime(0.001,t0+dur);
+    o.start(t0); o.stop(t0+dur+0.02);
+  }catch(e){}
+}
+function timerTotal(){ return Math.max(0, Math.round(timerBase - timerN)); }
+function updateTimerUI(){
+  $('timerDisp').textContent = timerRunning ? timerLeft : timerTotal();
+  $('timerActual').textContent = '实际倒计时 = '+timerTotal()+' 秒（比基准提前 '+timerN+' 秒）';
+}
+function stopTimer(){ timerRunning=false; if(timerInterval){clearInterval(timerInterval); timerInterval=null;} updateTimerUI(); }
+$('timerStart').addEventListener('click',()=>{
+  if(timerRunning) return;
+  const total=timerTotal();
+  if(total<=0){ toast('倒计时需大于 0 秒'); return; }
+  try{ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==='suspended') audioCtx.resume(); }catch(e){}
+  timerLeft=total; timerRunning=true; updateTimerUI();
+  timerInterval=setInterval(()=>{
+    timerLeft--;
+    if(timerLeft<=0){
+      beep(1320,0.35,0.5);   // 到点长响
+      stopTimer();
+    } else {
+      beep(880,0.07,0.35);   // 每秒响一次
+      updateTimerUI();
+    }
+  },1000);
+});
+$('timerStop').addEventListener('click',stopTimer);
+$('timerBase').addEventListener('input',()=>{ timerBase=parseFloat($('timerBase').value)||0; updateTimerUI(); });
+$('timerN').addEventListener('input',()=>{ timerN=parseFloat($('timerN').value)||0; updateTimerUI(); });
+document.querySelectorAll('#timerChips .chip').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#timerChips .chip').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); $('timerBase').value=b.dataset.s; timerBase=parseFloat(b.dataset.s); updateTimerUI();
+}));
+
+function classify(fd){
+  const lo=Math.min(cal.near,cal.far), hi=Math.max(cal.near,cal.far);
+  if(fd<=lo) return 'near';
+  if(fd>=hi) return 'far';
+  return 'mid';
+}
+function applyDistMode(m){
+  distMode=m;
+  const d=zoneDist[m];
+  distVal=d;
+  if(distSlider) distSlider.value=d;
+  if(distNum) distNum.value=d;
+  const dz=$('distZone'); if(dz) dz.textContent=zoneOf(d);
+  setDistTag('自动检测：'+distNames[m]);
+  render();
+}
+function stopAutoDist(){
+  if(distTimer){ clearInterval(distTimer); distTimer=null; }
+  $('camstatus').classList.remove('on');
+  $('calrow').classList.remove('on');
+  if(distSlider) distSlider.disabled=false;
+  if(distNum) distNum.disabled=false;
+  if(camStream) camRelease();
+  syncCamPreview();
+}
+/* 用户手动拖距离滑块 = 主动放弃自动测距，避免滑块被锁死 */
+function autoDistOffByUser(){
+  if(!distAutoOn) return;
+  distAutoOn=false;
+  $('distSwitch').checked=false;
+  stopAutoDist();
+  setDistTag('');
+  syncAllSwitch();
+  render();
+}
+/* 自动测距拿不到数据：退回手动并说明原因，绝不让滑块锁死 */
+function autoDistUnavailable(){
+  const wasAuto=distAutoOn;
+  distAutoOn=false;
+  $('distSwitch').checked=false;
+  stopAutoDist();
+  setDistTag('');
+  syncAllSwitch();
+  setCamStatus('自动测距不可用：系统没有上报对焦距离（focusDistance）。已切回手动，拖动下方「距离」滑块即可。<b id="fdVal">—</b><span class="tag" id="distTag"></span>');
+  if(wasAuto) toast('自动测距不可用，已切回手动滑块');
+  render();
+}
+async function startAutoDist(){
+  let track;
+  try{ track=await camAcquire(); }
+  catch(e){ $('distSwitch').checked=false; distAutoOn=false; syncAllSwitch(); toast('无法打开相机，请授权后重试'); return; }
+  const caps=(track.getCapabilities&&track.getCapabilities())||null;
+  const s0=(track.getSettings&&track.getSettings())||{};
+  const hasFD=(caps&&caps.focusDistance)||typeof s0.focusDistance==='number';
+  if(!hasFD){
+    stopAutoDist();
+    $('distSwitch').checked=false; distAutoOn=false; syncAllSwitch();
+    setCamStatus('自动测距不可用：本机未暴露对焦距离参数（focusDistance），请用下方滑块手动设置距离。<b id="fdVal">—</b><span class="tag" id="distTag"></span>');
+    return;
+  }
+  setCamStatus('对准主体 · 对焦距离 <b id="fdVal">—</b><span class="tag" id="distTag"></span>');
+  $('calrow').classList.add('on');
+  if(distSlider) distSlider.disabled=false;
+  if(distNum) distNum.disabled=false;
+  syncCamPreview();
+  let fdHits=0, fdTicks=0;
+  distTimer=setInterval(()=>{
+    const s=track.getSettings&&track.getSettings();
+    const fd=(s&&typeof s.focusDistance==='number')?s.focusDistance:null;
+    fdTicks++;
+    if(fd==null){
+      if(fdHits===0 && fdTicks>=8) autoDistUnavailable();   /* ~3.2s 没任何数据就退回手动 */
+      return;
+    }
+    fdHits++;
+    lastFD=fd;
+    $('fdVal').textContent=fd.toFixed(2);
+    const m=classify(fd);
+    if(m!==distMode) applyDistMode(m);
+  },400);
+}
+/* 原生相机：画面直接盖在网页自己的小框上（自动测距 → 对焦距离卡片里的框，
+   自动测光 → 测光卡片里的框，一键自动 → 悬浮扫描卡片里的框），
+   读数由原生每 ~200ms 回传：距离 = 1/LENS_FOCUS_DISTANCE，EV = log2(N²/t·100/ISO)。 */
+function nativeMeterAvailable(){
+  return !!(window.Mini99Native && window.Mini99Native.showMeter);
+}
+let meterActive=false, meterTarget=null, meterRaf=0, meterLastKey='', meterLastM=null, meterLastEv=null;
+
+function releaseWebCam(){
+  try{ while(camStream && camUsers>0) camRelease(); }catch(e){}
+  try{ if(camStream){ camStream.getTracks().forEach(t=>t.stop()); } }catch(e){}
+  camStream=null; camTrack=null; camUsers=0;
+  syncCamPreview();
+}
+function meterDpr(){ return window.devicePixelRatio || 1; }
+function meterRectOf(el){
+  const r=el.getBoundingClientRect();
+  return [r.left, r.top, r.width, r.height];
+}
+/* 每帧把原生小框对齐到元素矩形；滚出视口就暂时隐藏（相机不断开） */
+function meterSyncRect(force){
+  if(!meterActive || !meterTarget) return;
+  const el=$(meterTarget);
+  if(!el) return;
+  const r=el.getBoundingClientRect();
+  const vh=window.innerHeight||document.documentElement.clientHeight||9999;
+  const top=Math.max(0, r.top);
+  const bottom=Math.min(vh, r.bottom);
+  const h=bottom-top;
+  const visible=(h>8 && r.width>8);
+  const key=visible?[Math.round(r.left),Math.round(top),Math.round(r.width),Math.round(h)].join(','):'hidden';
+  if(!force && key===meterLastKey) return;
+  meterLastKey=key;
+  try{
+    if(!visible){ window.Mini99Native.setMeterVisible(false); return; }
+    window.Mini99Native.setMeterVisible(true);
+    const k=meterDpr();
+    window.Mini99Native.updateMeterRect(r.left*k, top*k, r.width*k, h*k);
+  }catch(e){}
+}
+function meterLoop(){
+  if(!meterActive){ meterRaf=0; return; }
+  meterSyncRect(false);
+  meterRaf=requestAnimationFrame(meterLoop);
+}
+function startMeterLoop(){
+  if(!meterRaf){ meterRaf=requestAnimationFrame(meterLoop); }
+}
+if(window.addEventListener){
+  window.addEventListener('scroll', function(){ meterSyncRect(true); }, {passive:true});
+  window.addEventListener('resize', function(){ applyFrameSize(); meterSyncRect(true); }, {passive:true});
+}
+/* 打开/移动原生小框到指定元素上 */
+function meterShow(targetId){
+  if(!nativeMeterAvailable()) return false;
+  const el=$(targetId);
+  if(!el) return false;
+  el.classList.add('on');
+  const wasActive=meterActive;
+  meterActive=true; meterTarget=targetId;
+  if(wasActive){ meterSyncRect(); return true; }
+  releaseWebCam();
+  const r=meterRectOf(el);
+  const k=meterDpr();
+  try{ window.Mini99Native.showMeter(r[0]*k, r[1]*k, r[2]*k, r[3]*k); }
+  catch(e){ meterActive=false; meterTarget=null; el.classList.remove('on'); return false; }
+  startMeterLoop();
+  return true;
+}
+function meterHide(){
+  if(!meterActive) return;
+  meterActive=false;
+  if(meterRaf){ cancelAnimationFrame(meterRaf); meterRaf=0; }
+  meterLastKey='';
+  try{ window.Mini99Native.hideMeter(); }catch(e){}
+  if(meterTarget){ const el=$(meterTarget); if(el) el.classList.remove('on'); }
+  meterTarget=null;
+}
+/* 原生回调 */
+window.Mini99_onMeterReady=function(){
+  if(distAutoOn) setCamStatus('对准主体 · 对焦距离 <b id="fdVal">—</b><span class="tag" id="distTag">原生测距中</span>');
+};
+window.Mini99_onMeterLive=function(meters, ev){
+  const m=Number(meters), e=Number(ev);
+  if(m>0) meterLastM=m;
+  if(e>-5 && e<25) meterLastEv=e;
+  if(distAutoOn && m>0){
+    setDist(m);
+    const fd=$('fdVal'); if(fd) fd.textContent=m.toFixed(2);
+  }
+  if(autoOn && e>-5 && e<25){
+    setEV(e);
+    const me=$('meterEV'); if(me) me.textContent=e.toFixed(1);
+  }
+};
+window.Mini99_onMeterError=function(msg){
+  setCamStatus('原生相机出错：'+String(msg).slice(0,160)+'<b id="fdVal">—</b><span class="tag" id="distTag"></span>');
+  toast('原生相机出错');
+  meterHide();
+};
+window.Mini99_onDistance=window.Mini99_onMeter;   /* 兼容 */
+window.Mini99_onMeterInfo=function(info){
+  const t='取景：'+String(info);
+  const a=$('meterDbg'); if(a) a.textContent=t;
+  const b=$('scanDbg'); if(b) b.textContent=t;
+};
+
+$('distSwitch').addEventListener('change',function(){
+  const on=this.checked;
+  distAutoOn=on;
+  if(!on){
+    if(!autoOn) meterHide();
+    stopAutoDist(); setDistTag('');
+    render();
+    syncAllSwitch();
+    return;
+  }
+  if(!nativeMeterAvailable()){ startAutoDist(); return; }
+  if(!meterShow('camwrap')){
+    $('distSwitch').checked=false; distAutoOn=false; syncAllSwitch();
+    toast('原生相机不可用');
+    return;
+  }
+  setCamStatus('对准主体 · 对焦距离 <b id="fdVal">—</b><span class="tag" id="distTag">原生测距中</span>');
+  syncAllSwitch();
+});
+$('calNear').addEventListener('click',()=>{ if(lastFD==null){ toast('先把中心点对准约 0.4m 的物体'); return; } cal.near=lastFD; saveCal(); toast('近距已校准（≈0.4m）'); });
+$('calFar').addEventListener('click',()=>{ if(lastFD==null){ toast('先把中心点对准 ≥3m 的目标'); return; } cal.far=lastFD; saveCal(); toast('远距已校准（≥3m）'); });
+$('calReset').addEventListener('click',()=>{ cal={near:0.30,far:0.80}; saveCal(); toast('已恢复默认校准'); });
+
+let toastTimer;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
+
+/* ---- auto metering: ambient-light sensor → camera exposure fallback ---- */
+function setAutoMeterUI(on){
+  document.querySelector('#segMode').style.opacity = on?0.4:1;
+  ['luxWrap','evWrap','sceneWrap'].forEach(id=>$(id).style.pointerEvents = on?'none':'');
+}
+function stopAutoMeter(){
+  if(sensor){ try{sensor.stop()}catch(e){} sensor=null; }
+  if(meterTimer){ clearInterval(meterTimer); meterTimer=null; }
+  const wasCamera = meterKind==='camera';
+  meterKind=null; meterEMA=null;
+  if(wasCamera) camRelease();
+  $('meterstatus').classList.remove('on');
+}
+async function readEV(track){
+  if(!track || !track.getSettings) return null;
+  const s=track.getSettings();
+  let iso=s&&s.iso, et=s&&s.exposureTime;
+  if((!iso||!et) && !capsTried && window.ImageCapture){
+    capsTried=true;
+    try{ capsCache=await new ImageCapture(track).getPhotoCapabilities(); }catch(e){ capsCache=null; }
+    if(capsCache){
+      const isoC=capsCache.iso, etC=capsCache.exposureTime, apC=capsCache.aperture;
+      if(!iso && isoC) iso=(typeof isoC==='object')?(isoC.current!=null?isoC.current:isoC.min):isoC;
+      if(!et && etC) et=(typeof etC==='object')?(etC.current!=null?etC.current:etC.min):etC;
+      if(apC){ const v=(typeof apC==='object')?(apC.current!=null?apC.current:apC.min):apC; if(v) apertureCache=v; }
+    }
+  }
+  if(iso&&et){
+    if(et>1) et=et/1000;   // 兼容以毫秒上报的实现
+    const N=(apertureCache&&apertureCache>0)?apertureCache:1.8;
+    return Math.log2(N*N/et*100/iso);
+  }
+  return null;
+}
+async function startAutoMeter(){
+  if('AmbientLightSensor' in window){
+    try{
+      const perm=navigator.permissions?await navigator.permissions.query({name:'ambient-light-sensor'}).catch(()=>null):null;
+      if(perm && perm.state==='denied'){ $('autoSwitch').checked=false; autoOn=false; syncAllSwitch(); toast('传感器权限被拒绝'); return; }
+      sensor=new AmbientLightSensor({frequency:1});
+      sensor.onreading=()=>{ const l=sensor.illuminance; if(l!=null&&l>0){ setLux(l,true); } };
+      sensor.onerror=()=>{ $('autoSwitch').checked=false; autoOn=false; syncAllSwitch(); toast('传感器读取失败'); };
+      await sensor.start();
+      meterKind='als';
+      toast('自动测光：环境光传感器');
+      setAutoMeterUI(true);
+      return;
+    }catch(e){ /* 落到相机测光 */ }
+  }
+  let track;
+  try{ track=await camAcquire(); }
+  catch(e){ $('autoSwitch').checked=false; autoOn=false; syncAllSwitch(); toast('无法打开相机，请在浏览器授权'); return; }
+  meterKind='camera';
+  $('meterstatus').classList.add('on');
+  syncCamPreview();
+  let miss=0;
+  meterTimer=setInterval(async ()=>{
+    const ev2=await readEV(track);
+    if(ev2==null){
+      if(++miss>6){ stopAutoMeter(); $('autoSwitch').checked=false; autoOn=false; syncAllSwitch(); toast('相机测光读不到曝光参数，请手输'); }
+      $('meterEV').textContent='—';
+      return;
+    }
+    miss=0;
+    meterEMA=(meterEMA==null)?ev2:(meterEMA*0.6+ev2*0.4);
+    $('meterEV').textContent=fmtEv(meterEMA);
+    setEV(meterEMA);
+  },500);
+  toast('自动测光：相机测光');
+  setAutoMeterUI(true);
+}
+$('autoSwitch').addEventListener('change',function(){
+  const on=this.checked;
+  autoOn=on;
+  if(!on){
+    if(!distAutoOn) meterHide();
+    stopAutoMeter(); setAutoMeterUI(false); syncAllSwitch();
+    return;
+  }
+  if(!nativeMeterAvailable()){ startAutoMeter(); return; }   /* 浏览器里退回网页测光 */
+  if(!meterShow('meterwrap')){
+    $('autoSwitch').checked=false; autoOn=false; syncAllSwitch();
+    toast('原生相机不可用');
+    return;
+  }
+  $('meterstatus').classList.add('on');
+  setAutoMeterUI(true);
+  syncAllSwitch();
+});
+
+/* ---- 一键自动：悬浮扫描 ---- */
+let scanDur=(()=>{ try{ const v=parseFloat(localStorage.getItem('mini99_scanDur')); return (v>=1&&v<=10)?v:3.2; }catch(e){ return 3.2; } })();
+function syncAllSwitch(){ $('autoAllSwitch').checked = autoOn && distAutoOn; }
+let scanRunning=false;
+async function startAutoScan(){
+  if(scanRunning) return;
+  scanRunning=true;
+
+  if(nativeMeterAvailable()){
+    /* 原生画面直接铺在悬浮卡片的视频框上，读数实时回传 */
+    $('autoScan').classList.add('on');
+    window.__scanFakeOn=true;
+    distAutoOn=true; $('distSwitch').checked=true;
+    autoOn=true; $('autoSwitch').checked=true;
+    setAutoMeterUI(true);
+    syncAllSwitch();
+    if(!meterShow('scanVideo')){
+      $('autoScan').classList.remove('on'); window.__scanFakeOn=false;
+      distAutoOn=false; $('distSwitch').checked=false;
+      autoOn=false; $('autoSwitch').checked=false;
+      setAutoMeterUI(false); syncAllSwitch();
+      toast('原生相机不可用');
+      scanRunning=false;
+      return;
+    }
+    if(scanTimer) clearTimeout(scanTimer);
+    scanTimer=setTimeout(function(){
+      finishAutoScan();
+      setTimeout(function(){
+        if($('autoAllSwitch').checked) $('autoAllSwitch').checked=false;
+        $('autoScan').classList.remove('on');
+        $('scanResult').classList.remove('on');
+        window.__scanFakeOn=false;
+        meterHide();
+        distAutoOn=false; $('distSwitch').checked=false;
+        autoOn=false; $('autoSwitch').checked=false;
+        stopAutoMeter(); setAutoMeterUI(false); syncAllSwitch();
+        scanRunning=false;
+      }, 2000);
+    }, scanDur*1000);
+    return;
+  }
+
+  /* 浏览器兜底：原网页扫描流程 */
+  scanActive=true;
+  const sv=$('scanVideo');
+  sv.style.animation='none'; void sv.offsetWidth; sv.style.animation='scanFocus 1.6s ease forwards';
+  if(!$('autoSwitch').checked){ $('autoSwitch').checked=true; $('autoSwitch').dispatchEvent(new Event('change')); }
+  if(!$('distSwitch').checked){ $('distSwitch').checked=true; $('distSwitch').dispatchEvent(new Event('change')); }
+  syncCamPreview();
+  if(scanTimer) clearTimeout(scanTimer);
+  scanTimer=setTimeout(finishAutoScan, scanDur*1000);
+  scanRunning=false;
+}
+function cancelAutoScan(){
+  scanActive=false;
+  if(scanTimer){ clearTimeout(scanTimer); scanTimer=null; }
+  $('autoScan').classList.remove('on');
+  window.__scanFakeOn=false;
+  $('scanResult').classList.remove('on');
+  if($('autoSwitch').checked){ $('autoSwitch').checked=false; $('autoSwitch').dispatchEvent(new Event('change')); }
+  if($('distSwitch').checked){
+    $('distSwitch').checked=false;
+    if(distAutoOn){ distAutoOn=false; stopAutoDist(); setDistTag(''); }
+  }
+  if(!autoOn && !distAutoOn) meterHide();
+  syncCamPreview();
+}
+function finishAutoScan(){
+  const r=recommend(ev,curDist());
+  $('scanResultBody').innerHTML = 'EV '+fmtEv(ev)+' · '+r.shutter+' · 距离 ≈ '+curDist().toFixed(1)+'m<br>补偿 '+r.comp+' ｜ '+r.focus.label+' ｜ 模式 '+r.mode+' ｜ 闪光 '+r.flash;
+  $('scanResult').classList.add('on');
+  setTimeout(cancelAutoScan, 1800);
+}
+$('autoAllSwitch').addEventListener('change',function(){
+  if(this.checked){ startAutoScan(); } else { cancelAutoScan(); }
+});
+
+/* 开场相框配色 */
+const FRAMES={
+  rainbow:{bg:'linear-gradient(135deg,#FF5A5F,#FF9A2E,#FFD23F,#3DDC84,#4DD0E1,#4D8DFF,#B06AB3)',txt:'#fff',sw:'linear-gradient(135deg,#FF5A5F,#4D8DFF,#B06AB3)'},
+  white:{bg:'#ffffff',txt:'#8E8E93',sw:'#ffffff'},
+  black:{bg:'#1A1A1A',txt:'#fff',sw:'#1A1A1A'},
+  pastel:{bg:'linear-gradient(135deg,#FFD3E0,#C9E7FF,#D3F5E8,#FFF3C4)',txt:'#6b6b70',sw:'linear-gradient(135deg,#FFD3E0,#C9E7FF)'},
+  blue:{bg:'linear-gradient(160deg,#4D8DFF,#5AC8FA)',txt:'#fff',sw:'linear-gradient(160deg,#4D8DFF,#5AC8FA)'},
+  warm:{bg:'linear-gradient(160deg,#FFB347,#FF8A5F)',txt:'#fff',sw:'linear-gradient(160deg,#FFB347,#FF8A5F)'}
+};
+function applyFrame(key){
+  const f=FRAMES[key];
+  $('polaroid').style.background=f.bg;
+  $('pfoot').style.color=f.txt;
+  $('pfoot').style.textShadow = (f.txt==='#fff') ? '0 1px 2px rgba(0,0,0,.35)' : 'none';
+  document.querySelectorAll('#frameSwatches .sw').forEach(s=>s.classList.toggle('on', s.dataset.k===key));
+  try{ localStorage.setItem('mini99_frame', key); }catch(e){}
+}
+(function(){
+  const wrap=$('frameSwatches');
+  Object.keys(FRAMES).forEach(k=>{
+    const s=document.createElement('div'); s.className='sw'; s.dataset.k=k; s.style.background=FRAMES[k].sw;
+    s.onclick=(ev)=>{ ev.stopPropagation(); applyFrame(k); clearTimeout(splashTimer); splashTimer=setTimeout(hideSplash,4000); };
+    wrap.appendChild(s);
+  });
+  let saved=null; try{ saved=localStorage.getItem('mini99_frame'); }catch(e){}
+  applyFrame(saved && FRAMES[saved] ? saved : 'rainbow');
+})();
+
+/* 开场动画：2.6s 后淡出，点按可跳过 */
+let splashTimer=null, splashDone=false;
+function hideSplash(){
+  if(splashDone) return; splashDone=true;
+  const sp=$('splash'); sp.classList.add('hide'); setTimeout(()=>sp.remove(),450);
+}
+(function(){
+  const sp=$('splash');
+  let on=true; try{ on = localStorage.getItem('mini99_splash')!=='0'; }catch(e){}
+  if(on){
+    sp.classList.add('on');
+    splashTimer=setTimeout(hideSplash,2600);
+    sp.addEventListener('click',hideSplash);
+  } else {
+    splashDone=true; sp.remove();
+  }
+})();
+
+/* ---- 设置：模块显隐 ---- */
+/* 注意：$ 是 getElementById 的简写，不能再拼 '#'，否则拿到 null 直接抛错，
+   会让后面所有初始化（开场动画开关、扫描时长、setEV）全部不执行。 */
+const modMap={showMeter:'secMeter', showDist:'secDist', showTimer:'secTimer'};
+function applyModVis(){
+  Object.keys(modMap).forEach(id=>{
+    const el=$(modMap[id]), inp=$(id);
+    if(el && inp) el.style.display = inp.checked ? '' : 'none';
+  });
+}
+Object.keys(modMap).forEach(id=>{
+  const key='mini99_mod_'+id;
+  const inp=$(id);
+  if(!inp) return;
+  let saved=null; try{ saved=localStorage.getItem(key); }catch(e){}
+  inp.checked = (saved==null) ? true : (saved==='1');
+  inp.addEventListener('change',()=>{
+    try{ localStorage.setItem(key, inp.checked?'1':'0'); }catch(e){}
+    applyModVis();
+  });
+});
+applyModVis();
+
+/* 上次闪退的堆栈（原生 CrashStore 读出来后通过这里显示） */
+window.Mini99_onCrash=function(text){
+  try{
+    var box=document.createElement('div');
+    box.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(120,20,20,.97);'+
+      'color:#fff;font:11px/1.5 ui-monospace,Menlo,monospace;padding:12px;max-height:46vh;overflow:auto;'+
+      'white-space:pre-wrap;word-break:break-all';
+    box.textContent='上次闪退的堆栈（点一下关闭）\n'+String(text);
+    box.onclick=function(){ box.remove(); };
+    document.body.appendChild(box);
+  }catch(e){}
+};
+
+/* ---- 设置面板：右上角齿轮 ---- */
+(function(){
+  const sheet=$('settingsSheet'), gear=$('gearBtn'), done=$('settingsDone');
+  function openSheet(){
+    if(!sheet) return;
+    sheet.classList.add('on');
+    sheet.setAttribute('aria-hidden','false');
+    document.body.classList.add('sheetopen');
+  }
+  function closeSheet(){
+    if(!sheet) return;
+    sheet.classList.remove('on');
+    sheet.setAttribute('aria-hidden','true');
+    document.body.classList.remove('sheetopen');
+  }
+  if(gear) gear.addEventListener('click',openSheet);
+  if(done) done.addEventListener('click',closeSheet);
+  if(sheet) sheet.addEventListener('click',e=>{ if(e.target===sheet) closeSheet(); });
+  window.__closeSettings=closeSheet;
+})();
+
+/* 开场动画开关 + 扫描时长（各自 try，互不连坐） */
+try{
+  (function(){
+    let saved=null; try{ saved=localStorage.getItem('mini99_splash'); }catch(e){}
+    $('showSplash').checked = (saved==null)?true:(saved==='1');
+    $('showSplash').addEventListener('change',()=>{ try{ localStorage.setItem('mini99_splash', $('showSplash').checked?'1':'0'); }catch(e){} });
+  })();
+  $('scanDur').value = scanDur;
+  $('scanDur').addEventListener('input',()=>{ const v=parseFloat($('scanDur').value); if(!isNaN(v)&&v>=1&&v<=10){ scanDur=v; try{ localStorage.setItem('mini99_scanDur', String(v)); }catch(e){} } });
+}catch(e){ console.error('settings init', e); }
+
+/* 取景方向 / 镜像：下发给原生（原生也持久化，下次启动直接生效） */
+(function(){
+  try{
+    var sel=$('meterRotSel'), mir=$('meterMirror');
+    var rot=null, mim=false;
+    // 2.0.26：取景方向改为手动偏移；一次性把旧版存的「固定角度」清成自动
+    try{
+      if(localStorage.getItem('mini99_meter_rot_v2')!=='1'){
+        localStorage.setItem('mini99_meter_rot_v1','-1');
+        localStorage.setItem('mini99_meter_rot_v2','1');
+      }
+    }catch(e){}
+    try{ rot=localStorage.getItem('mini99_meter_rot_v1'); mim=localStorage.getItem('mini99_meter_mirror_v1')==='1'; }catch(e){}
+    if(sel) sel.value=(rot==null)?'-1':rot;
+    if(mir) mir.checked=mim;
+    function push(){
+      try{
+        if(sel && window.Mini99Native && window.Mini99Native.setMeterRotation) window.Mini99Native.setMeterRotation(parseInt(sel.value,10));
+        if(mir && window.Mini99Native && window.Mini99Native.setMeterMirror) window.Mini99Native.setMeterMirror(mir.checked);
+      }catch(e){}
+    }
+    var fit=$('meterFit');
+    function fitDeg(){
+      try{
+        if(!fit || !fit.checked) return 0;
+        var M=curModel(), FL=FILMS[M.film];
+        return 2*Math.atan(FL.w/(2*M.f))*180/Math.PI;   // 该机型的水平视角
+      }catch(e){ return 0; }
+    }
+    function pushFit(){
+      try{
+        if(window.Mini99Native && window.Mini99Native.setMeterFov) window.Mini99Native.setMeterFov(fitDeg());
+      }catch(e){}
+    }
+    window.__pushMeterFit=pushFit;
+    var fitOn=true; try{ var fv=localStorage.getItem('mini99_meter_fit_v1'); if(fv!=null) fitOn=(fv==='1'); }catch(e){}
+    if(fit) fit.checked=fitOn;
+    if(sel) sel.addEventListener('change',function(){ try{ localStorage.setItem('mini99_meter_rot_v1',sel.value); }catch(e){} push(); });
+    if(mir) mir.addEventListener('change',function(){ try{ localStorage.setItem('mini99_meter_mirror_v1',mir.checked?'1':'0'); }catch(e){} push(); });
+    if(fit) fit.addEventListener('change',function(){ try{ localStorage.setItem('mini99_meter_fit_v1',fit.checked?'1':'0'); }catch(e){} pushFit(); });
+    push(); pushFit();
+  }catch(e){ console.error('meter rot init', e); }
+})();
+
+/* 机型下拉 + 启动时应用机型（画幅比例 / 参考表 / 标题） */
+(function(){
+  try{
+    var sel=$('modelSel');
+    if(sel){
+      var og={};
+      [['mini','instax mini'],['square','instax SQUARE'],['wide','instax WIDE']].forEach(function(p){
+        var o=document.createElement('optgroup'); o.label=p[1]; og[p[0]]=o; sel.appendChild(o);
+      });
+      Object.keys(MODELS).forEach(function(k){
+        var M=MODELS[k], o=document.createElement('option');
+        o.value=k; o.textContent=M.name; (og[M.film]||og.mini).appendChild(o);
+      });
+      sel.value=modelKey;
+      sel.addEventListener('change',function(){
+        modelKey=this.value;
+        try{ localStorage.setItem('mini99_model_v3',modelKey); }catch(e){}
+        applyModel();
+      });
+    }
+    applyModel();
+  }catch(e){ console.error('model init', e); }
+})();
+try{ setEV(12); }catch(e){ console.error('setEV init', e); }
+/* App 内（localhost）不注册 Service Worker：避免旧的缓存页盖住新版本 */
+if('serviceWorker' in navigator && location.hostname!=='localhost'){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+</script>
+</body>
+</html>
