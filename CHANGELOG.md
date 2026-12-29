@@ -3,6 +3,9 @@
 本项目在 2.0.x 系列里持续迭代（WebView 单页）。“私有开发版”的逐版本完整日志很长，这里只保留摘要。
 当前版本：**2.0.71**（versionCode 97）。
 
+## License
+- **2026-12-30**：LICENSE 由 MIT 改为 **MITNC-1.1（MIT + No Capture，source-available，非 OSI 开源）**；README / NOTICE / NO-CLAUDE 同步说明（Excluded Party 不获授权；TDM 权利保留；改正 30 天后恢复）。
+
 ## 2.0.71
 - 对焦音效换成真实采样：SFXMint「Mechanical Camera Focus Motor 01」（CC0 1.0）base64 内嵌 `FOCUS_SOUND_SRC`，
   `playFocusSound()` 优先 `new Audio(...).play()`，失败退回 WebAudio 合成音 `playFocusSynth()`。

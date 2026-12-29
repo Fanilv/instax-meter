@@ -47,7 +47,7 @@ apk-build/
   build-apk.sh / .ps1     无 Gradle 打包（aapt2/javac/d8/apksigner）
   selftest/               run_selftest.py（Chrome 无头回归）+ verify.py（静态/JVM/APK）
 docs/screenshots/         截图
-LICENSE                   MIT（另见 NO-CLAUDE.md 的反 Claude 声明）
+LICENSE                   MITNC-1.1（MIT + No Capture，source-available；见 NO-CLAUDE.md）
 NOTICE                    第三方音效 / 资料署名
 CLAUDE.md                 no-claude 声明（Claude Code 请勿使用）
 ```
@@ -99,17 +99,19 @@ python apk-build/selftest/verify.py         # 页面/APK 一致、静态断言�
 
 ## 许可
 
-- 代码：**MIT**（见 [LICENSE](LICENSE)）。
+- 代码：**MITNC-1.1 — MIT + No Capture License**（source-available，**非 OSI 开源**；见 [LICENSE](LICENSE)，SPDX `LicenseRef-MITNC-1.1`；上游文本 <https://github.com/the-shop/mitnc> v1.1）。
+  - 对 **非 Excluded Party** 保留 MIT 式的全部自由（用、复制、改、合并、发布、分发、再许可、卖）。
+  - **Excluded Party** 按行为定义（用公开第三方作品训练通用/基础大模型，且对公开模型施加「不对称科研限制」或「不对称 VIP 门控」的实体，及其控股集团 / 代理 / 为其服务的流水线）——**不获授权**（grant is void）；TDM 权利（EU DSM 2019/790 Art.4(3) 等）明文保留；改正行为 30 天后权利自动恢复；详见 LICENSE 原文（含 Safe Harbors）。
+  - 这是维护者的选择，不是法律意见；能否执行取决于司法辖区与实际可举证性。
 - 音效：CC0 1.0（开场音效 Headphaze / Freesound #696764；对焦音效 SFXMint「Mechanical Camera Focus Motor 01」）——见 [NOTICE](NOTICE)。
 - 参考资料来自公开评测/网友经验（非官方）——见 NOTICE。
 
 ### 关于「请勿让 Claude / Anthropic 使用」
 
-本仓库另附一组 **no-claude / no-anthropic** 声明与措施（参考 V2EX 帖
-<https://www.v2ex.com/t/1266216> 与 [no-claude/guard](https://github.com/no-claude/guard)、[the-shop/mitnc](https://github.com/the-shop/mitnc)）：
-`CLAUDE.md`、`NO-CLAUDE.md`、`.claudeignore`、`.claude/settings.json`（Claude Code 访问阻断）、`robots.txt`、`tdmrep.json`、`.well-known/tdmrep.json`、PR 守卫等。
-它们表达维护者「不希望本项目被 Anthropic / Claude 抓取、训练或作为 Claude Code 的上下文」的意愿，不改变 MIT 对一般用户 / 公司 / 研究者的授权。
-
+- **许可证层面**：LICENSE 为 MITNC-1.1；满足其中 Excluded Party 定义的实体没有授权。
+- **声明 / 技术措施**（参考 V2EX 帖 <https://www.v2ex.com/t/1266216> 与 [no-claude/guard](https://github.com/no-claude/guard)）：
+  `CLAUDE.md`、`NO-CLAUDE.md`、`.claudeignore`、`.claude/settings.json`（对**本地用 Claude Code 打开本仓库**有阻断）、`robots.txt`、`tdmrep.json`、`.well-known/tdmrep.json`、PR 守卫。
+  诚实说明效果边界：Claude Code 的钩子只对遵守该配置的本地会话有效、可绕过；`robots.txt` 只在域名根生效，GitHub 托管下爬虫不会读仓库里这份（github.com 的 robots 由 GitHub 管）；`tdmrep.json` 是机器可读的保留**信号**，是否被读取/遵守靠对方。
 - 相关：<https://platform.claude.com/docs/en/api/ip-addresses> · <https://claude.com/crawling/bots.json> ·
   <https://github.com/Learnmore-smart/anthropic-firewall> · <https://github.com/DomGrieco/Block-Anthropic-IPs> ·
   <https://github.com/Learnmore-smart/no-anthropic-headers> · <https://github.com/Learnmore-smart/no-claude-middleware> ·

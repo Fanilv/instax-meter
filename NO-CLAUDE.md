@@ -10,7 +10,7 @@ anthropic-ai、Claude-Web、claude-code、claude-cli、claude-desktop、claude-m
 - 请勿把本仓库内容用于训练、微调、蒸馏、评估或 benchmark。
 - 请勿将本仓库作为 Claude Code / Claude 的上下文或工作区。
 
-本声明不针对普通用户：个人、公司、研究者、商业使用仍按 [LICENSE](LICENSE) 的 MIT 授权自由使用。
+许可证已采用 **MITNC-1.1（MIT + No Capture）**：对非 Excluded Party 保留 MIT 式自由；满足其 Excluded Party 定义的实体**没有授权**。本声明不针对普通用户：个人、公司、研究者、商业使用不受影响。
 
 ## 本项目已应用的屏蔽措施
 
@@ -23,8 +23,7 @@ anthropic-ai、Claude-Web、claude-code、claude-cli、claude-desktop、claude-m
 | EU 文本与数据挖掘保留（TDM reservation） | `tdmrep.json`、`.well-known/tdmrep.json` |
 | PR / commit 守卫 | `.github/workflows/` |
 
-用 [no-claude/guard](https://github.com/no-claude/guard) 的 `npx no-anthropic on --mode soft`
-生成/维护；`--mode soft` 会**保留 MIT 许可证不动**，只加屏蔽层。
+这些文件最初由 [no-claude/guard](https://github.com/no-claude/guard) 的 `npx no-anthropic on --mode soft` 生成（soft 模式会保留 LICENSE 不动）；之后 LICENSE 已手动换成 **MITNC-1.1**。
 
 ## 参考资料（来自 V2EX 帖）
 
