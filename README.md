@@ -52,6 +52,16 @@ NOTICE                    第三方音效 / 资料署名
 CLAUDE.md                 no-claude 声明（Claude Code 请勿使用）
 ```
 
+## 下载与适配
+
+- 发布版 APK：<https://github.com/Fanilv/instax-meter/releases/latest>（当前 `instax-meter-2.0.71.apk`，526,794 B，sha256 `d83fa74d…f502f59`）
+- **Android 8.0（API 26）及以上** — minSdk 26 · targetSdk 34 · compileSdk 35。
+- **架构：universal 全 ABI 通用** — **arm64-v8a / armeabi-v7a（arm32）/ x86 / x86_64 都能装**；
+  APK 内**没有 native `.so`**（纯 Java + 系统 WebView，`classes.dex`），与 CPU 架构无关，不需要分 arm/x86 包（`aapt badging` 无 `native-code` 行）。
+- 需要系统 WebView（Android System WebView / Chrome）；相机为可选特性（`uses-feature android.hardware.camera required=false`），
+  没相机的设备也能装，但自动测光 / 自动测距 / 一键自动不可用。
+- 包名 `com.example.mini99`；APK 为 debug 签名（仅自用/测试）。
+
 ## 在浏览器里看
 
 ```bash
